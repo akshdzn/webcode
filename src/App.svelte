@@ -1,211 +1,215 @@
 <script lang="ts">
-  interface Line {
-    id: number;
-    text: string;
-    isPrompt: boolean;
-  }
+  import { onMount } from 'svelte';
+  import { Terminal } from '@xterm/xterm';
+  import { FitAddon } from '@xterm/addon-fit';
+  import '@xterm/xterm/css/xterm.css';
 
-  let lines = $state<Line[]>([]);
-  let currentInput = $state('');
-  let cursorPos = $state(0);
-  let history = $state<string[]>([]);
-  let historyIndex = $state(-1);
-  let draftInput = $state('');
-  let nextId = 1;
+  const PROMPT = '\x1b[32m$ \x1b[0m';
 
-  let terminalEl: HTMLElement | undefined;
-  let inputEl: HTMLInputElement | undefined;
+  let containerEl: HTMLElement | undefined;
 
-  const PROMPT = '$ ';
+  onMount(() => {
+    if (!containerEl) return;
 
-  function focusInput() {
-    inputEl?.focus();
-  }
+    const terminal = new Terminal({
+      cursorBlink: true,
+      cursorStyle: 'block',
+      fontFamily:
+        "ui-monospace, 'Cascadia Code', 'JetBrains Mono', 'Fira Code', Menlo, Monaco, Consolas, 'Liberation Mono', monospace",
+      fontSize: 14,
+      lineHeight: 1.5,
+      theme: {
+        background: '#0c0e11',
+        foreground: '#e6edf3',
+        cursor: '#e6edf3',
+        cursorAccent: '#0c0e11',
+        green: '#3fb950',
+      },
+    });
 
-  function syncCursor() {
-    if (inputEl) {
-      cursorPos = inputEl.selectionStart ?? currentInput.length;
-    }
-  }
+    const fitAddon = new FitAddon();
+    terminal.loadAddon(fitAddon);
+    terminal.open(containerEl);
+    fitAddon.fit();
+    terminal.focus();
 
-  function submitLine() {
-    const submitted = currentInput;
-    lines = [...lines, { id: nextId++, text: submitted, isPrompt: true }];
+    let currentInput = '';
+    let cursorPos = 0;
+    const history: string[] = [];
+    let historyIndex = -1;
+    let draftInput = '';
 
-    if (submitted.trim().length > 0) {
-      history = [...history, submitted];
-    }
-
-    historyIndex = -1;
-    draftInput = '';
-    currentInput = '';
-    cursorPos = 0;
-
-    if (inputEl) {
-      inputEl.value = '';
-      inputEl.setSelectionRange(0, 0);
-    }
-  }
-
-  function handleKeydown(event: KeyboardEvent) {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      submitLine();
-      return;
-    }
-
-    if (event.ctrlKey && event.key.toLowerCase() === 'l') {
-      event.preventDefault();
-      lines = [];
-      return;
-    }
-
-    if (event.key === 'ArrowUp') {
-      if (history.length === 0) return;
-      event.preventDefault();
-      if (historyIndex === -1) {
-        draftInput = currentInput;
-        historyIndex = history.length - 1;
-      } else if (historyIndex > 0) {
-        historyIndex -= 1;
+    function renderLine() {
+      const moveBack = currentInput.length - cursorPos;
+      terminal.write(`\r\x1b[2K${PROMPT}${currentInput}`);
+      if (moveBack > 0) {
+        terminal.write(`\x1b[${moveBack}D`);
       }
-      currentInput = history[historyIndex];
-      cursorPos = currentInput.length;
-      queueMicrotask(() => {
-        inputEl?.setSelectionRange(cursorPos, cursorPos);
-      });
-      return;
     }
 
-    if (event.key === 'ArrowDown') {
-      if (historyIndex === -1) return;
-      event.preventDefault();
-      if (historyIndex < history.length - 1) {
-        historyIndex += 1;
-        currentInput = history[historyIndex];
-      } else {
-        historyIndex = -1;
-        currentInput = draftInput;
+    function writePrompt() {
+      terminal.write(PROMPT);
+    }
+
+    function submitLine() {
+      terminal.write('\r\n');
+      if (currentInput.trim().length > 0) {
+        history.push(currentInput);
       }
-      cursorPos = currentInput.length;
-      queueMicrotask(() => {
-        inputEl?.setSelectionRange(cursorPos, cursorPos);
-      });
+      historyIndex = -1;
+      draftInput = '';
+      currentInput = '';
+      cursorPos = 0;
+      writePrompt();
     }
-  }
 
-  function handleInput() {
-    syncCursor();
-  }
-
-  $effect(() => {
-    lines.length;
-    currentInput;
-    if (terminalEl) {
-      terminalEl.scrollTop = terminalEl.scrollHeight;
+    function handleInsert(text: string) {
+      if (!text) return;
+      currentInput = currentInput.slice(0, cursorPos) + text + currentInput.slice(cursorPos);
+      cursorPos += text.length;
+      renderLine();
     }
-  });
 
-  $effect(() => {
-    focusInput();
-  });
+    const dataDisposable = terminal.onData((data) => {
+      switch (data) {
+        case '\r': // Enter
+          submitLine();
+          return;
+        case '\x7f': // Backspace
+        case '\b':
+          if (cursorPos > 0) {
+            currentInput = currentInput.slice(0, cursorPos - 1) + currentInput.slice(cursorPos);
+            cursorPos -= 1;
+            renderLine();
+          }
+          return;
+        case '\x1b[3~': // Delete
+          if (cursorPos < currentInput.length) {
+            currentInput = currentInput.slice(0, cursorPos) + currentInput.slice(cursorPos + 1);
+            renderLine();
+          }
+          return;
+        case '\x1b[D': // Left
+          if (cursorPos > 0) {
+            cursorPos -= 1;
+            terminal.write('\x1b[D');
+          }
+          return;
+        case '\x1b[C': // Right
+          if (cursorPos < currentInput.length) {
+            cursorPos += 1;
+            terminal.write('\x1b[C');
+          }
+          return;
+        case '\x1b[H': // Home
+        case '\x01': // Ctrl+A
+          cursorPos = 0;
+          renderLine();
+          return;
+        case '\x1b[F': // End
+        case '\x05': // Ctrl+E
+          cursorPos = currentInput.length;
+          renderLine();
+          return;
+        case '\x1b[A': // Up
+          if (history.length === 0) return;
+          if (historyIndex === -1) {
+            draftInput = currentInput;
+            historyIndex = history.length - 1;
+          } else if (historyIndex > 0) {
+            historyIndex -= 1;
+          }
+          currentInput = history[historyIndex];
+          cursorPos = currentInput.length;
+          renderLine();
+          return;
+        case '\x1b[B': // Down
+          if (historyIndex === -1) return;
+          if (historyIndex < history.length - 1) {
+            historyIndex += 1;
+            currentInput = history[historyIndex];
+          } else {
+            historyIndex = -1;
+            currentInput = draftInput;
+          }
+          cursorPos = currentInput.length;
+          renderLine();
+          return;
+        case '\x0c': // Ctrl+L
+          terminal.clear();
+          renderLine();
+          return;
+        case '\x03': // Ctrl+C
+          terminal.write('^C\r\n');
+          historyIndex = -1;
+          draftInput = '';
+          currentInput = '';
+          cursorPos = 0;
+          writePrompt();
+          return;
+        case '\x15': // Ctrl+U
+          if (cursorPos > 0) {
+            currentInput = currentInput.slice(cursorPos);
+            cursorPos = 0;
+            renderLine();
+          }
+          return;
+        case '\x0b': // Ctrl+K
+          if (cursorPos < currentInput.length) {
+            currentInput = currentInput.slice(0, cursorPos);
+            renderLine();
+          }
+          return;
+      }
 
-  let beforeCursor = $derived(currentInput.slice(0, cursorPos));
-  let cursorChar = $derived(currentInput[cursorPos] ?? ' ');
-  let afterCursor = $derived(currentInput.slice(cursorPos + 1));
+      // Ignore unhandled escape sequences
+      if (data.startsWith('\x1b')) return;
+
+      // Handle printable text (including pasted multi-line input)
+      const normalized = data.replace(/\r\n|\n/g, '\r');
+      const parts = normalized.split('\r');
+      for (let i = 0; i < parts.length; i++) {
+        const printable = parts[i].replace(/[\x00-\x1f\x7f]/g, '');
+        if (printable.length > 0) {
+          handleInsert(printable);
+        }
+        if (i < parts.length - 1) {
+          submitLine();
+        }
+      }
+    });
+
+    const resizeObserver = new ResizeObserver(() => {
+      fitAddon.fit();
+    });
+    resizeObserver.observe(containerEl);
+
+    writePrompt();
+
+    return () => {
+      resizeObserver.disconnect();
+      dataDisposable.dispose();
+      terminal.dispose();
+    };
+  });
 </script>
 
-<!-- svelte-ignore a11y_click_events_have_key_events -->
-<!-- svelte-ignore a11y_no_static_element_interactions -->
-<main class="terminal" bind:this={terminalEl} onclick={focusInput}>
-  {#each lines as line (line.id)}
-    <div class="line">
-      {#if line.isPrompt}
-        <span class="prompt">{PROMPT}</span>
-      {/if}<span class="text">{line.text}</span>
-    </div>
-  {/each}
-
-  <div class="line active-line">
-    <span class="prompt">{PROMPT}</span><span class="text">{beforeCursor}</span><span class="cursor"
-      >{cursorChar}</span
-    ><span class="text">{afterCursor}</span>
-  </div>
-
-  <input
-    bind:this={inputEl}
-    bind:value={currentInput}
-    class="hidden-input"
-    type="text"
-    autocomplete="off"
-    autocapitalize="off"
-    autocorrect="off"
-    spellcheck="false"
-    aria-label="Terminal input"
-    onkeydown={handleKeydown}
-    oninput={handleInput}
-    onkeyup={syncCursor}
-    onclick={syncCursor}
-    onselect={syncCursor}
-  />
-</main>
+<main class="terminal-container" bind:this={containerEl}></main>
 
 <style>
-  .terminal {
+  .terminal-container {
     width: 100%;
     height: 100%;
     padding: 16px 20px;
-    overflow-y: auto;
-    cursor: text;
     background: var(--bg);
-    color: var(--fg);
-    user-select: text;
+    overflow: hidden;
   }
 
-  .line {
-    white-space: pre-wrap;
-    word-break: break-all;
-    min-height: 1.5em;
+  .terminal-container :global(.xterm) {
+    height: 100%;
   }
 
-  .prompt {
-    color: var(--prompt);
-    user-select: none;
-  }
-
-  .cursor {
-    display: inline-block;
-    background: var(--cursor);
-    color: var(--bg);
-    min-width: 1ch;
-    animation: blink 1s step-end infinite;
-  }
-
-  .terminal:not(:focus-within) .cursor {
-    background: transparent;
-    color: var(--fg);
-    outline: 1px solid var(--muted);
-    animation: none;
-  }
-
-  .hidden-input {
-    position: fixed;
-    top: -100px;
-    left: -100px;
-    width: 1px;
-    height: 1px;
-    opacity: 0;
-    pointer-events: none;
-  }
-
-  @keyframes blink {
-    0%,
-    49% {
-      opacity: 1;
-    }
-    50%,
-    100% {
-      opacity: 0;
-    }
+  .terminal-container :global(.xterm-viewport) {
+    overflow-y: auto !important;
   }
 </style>
