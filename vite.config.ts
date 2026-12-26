@@ -2,6 +2,7 @@ import { defineConfig, type Plugin } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { Readable } from 'node:stream';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { wispServerPlugin } from './wisp-server';
 
 const isolationHeaders = {
   'Cross-Origin-Opener-Policy': 'same-origin',
@@ -68,7 +69,7 @@ function distroProxyPlugin(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [svelte(), distroProxyPlugin()],
+  plugins: [svelte(), distroProxyPlugin(), wispServerPlugin('/wisp')],
   optimizeDeps: {
     exclude: ['unkernel'],
   },

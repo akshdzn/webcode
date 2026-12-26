@@ -45,6 +45,17 @@ function formatProgress(progress: BootProgress): string | null {
   }
 }
 
+function resolveWispUrl(): string | undefined {
+  if (import.meta.env.VITE_WISP_URL) {
+    return import.meta.env.VITE_WISP_URL;
+  }
+  if (typeof window === 'undefined') {
+    return undefined;
+  }
+  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${proto}//${window.location.host}/wisp/`;
+}
+
 export async function bootKernel(options: BootOptions): Promise<KernelSession> {
   const support = await checkSupport();
   if (!support.ok) {
@@ -71,11 +82,25 @@ export async function bootKernel(options: BootOptions): Promise<KernelSession> {
     );
   }
 
+  const wispUrl = resolveWispUrl();
+  if (wispUrl) {
+    options.onStatus?.(`Networking enabled via Wisp (${wispUrl})`);
+  }
+
   options.onStatus?.(`Loading Alpine Linux from ${distroUrl}...`);
 
   const handle: KernelHandle = await createKernel({
     distro: distroUrl,
     worker: true,
+    net: wispUrl
+      ? {
+          kind: 'net',
+          backend: {
+            kind: 'wisp',
+            servers: wispUrl,
+          },
+        }
+      : undefined,
     disks: useOpfs
       ? [
           {
