@@ -4,6 +4,8 @@ import {
   opfsAvailable,
   opfsBlocker,
   type BootProgress,
+  type ExecOptions,
+  type ExecResult,
   type ExitResult,
   type KernelHandle,
 } from 'unkernel/web';
@@ -24,6 +26,16 @@ export interface KernelSession {
   write(data: string | Uint8Array): void;
   resize(cols: number, rows: number): void;
   stop(): Promise<ExitResult>;
+  exec(
+    file: string,
+    args?: readonly string[],
+    opts?: ExecOptions & { encoding?: 'utf8' }
+  ): Promise<ExecResult<string>>;
+  exec(
+    file: string,
+    args: readonly string[] | undefined,
+    opts: ExecOptions & { encoding: 'buffer' }
+  ): Promise<ExecResult<Uint8Array>>;
 }
 
 function formatProgress(progress: BootProgress): string | null {
@@ -132,6 +144,16 @@ export async function bootKernel(options: BootOptions): Promise<KernelSession> {
     },
     stop() {
       return handle.stop();
+    },
+    exec(
+      file: string,
+      args?: readonly string[],
+      opts?: ExecOptions
+    ): Promise<ExecResult<any>> {
+      if (opts?.encoding === 'buffer') {
+        return handle.exec(file, args, { ...opts, encoding: 'buffer' });
+      }
+      return handle.exec(file, args, opts as ExecOptions & { encoding?: 'utf8' });
     },
   };
 }

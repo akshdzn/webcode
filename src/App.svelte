@@ -1,128 +1,629 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Terminal } from '@xterm/xterm';
-  import { FitAddon } from '@xterm/addon-fit';
-  import '@xterm/xterm/css/xterm.css';
-  import { bootKernel, type KernelSession } from './kernel';
+  import type { KernelSession } from './kernel';
+  import {
+    PROJECTS_ROOT,
+    createProject,
+    deleteProject,
+    joinPath,
+    listProjects,
+    readFile,
+    writeFile,
+    type FsEntry,
+  } from './fs';
+  import StartPage from './lib/StartPage.svelte';
+  import FileExplorer from './lib/FileExplorer.svelte';
+  import EditorPane, { type EditorTab } from './lib/EditorPane.svelte';
+  import TerminalPane from './lib/TerminalPane.svelte';
 
-  let containerEl: HTMLElement | undefined;
+  const STORAGE_KEY = 'webcode.activeProject';
+
+  let vmStatus = $state<'booting' | 'ready' | 'exited' | 'error'>('booting');
+  let session = $state<KernelSession | undefined>(undefined);
+
+  // Projects / Start Page state
+  let projects = $state<FsEntry[]>([]);
+  let projectsLoading = $state(false);
+  let projectsError = $state<string | null>(null);
+  let activeProject = $state<string | null>(null);
+  let initialProjectChecked = $state(false);
+
+  // Workbench layout state
+  let sidebarVisible = $state(true);
+  let sidebarWidth = $state(240);
+  let terminalVisible = $state(true);
+  let terminalMaximized = $state(false);
+  let terminalHeight = $state(220);
+
+  // Editor tab state
+  let tabs = $state<EditorTab[]>([]);
+  let activeFilePath = $state<string | null>(null);
+  let cursorLine = $state(1);
+  let cursorCol = $state(1);
+  let cursorLang = $state('plaintext');
+
+  let terminalPane: TerminalPane | undefined;
+  let explorerRef: FileExplorer | undefined = $state();
+
+  const activeTab = $derived(tabs.find((t) => t.path === activeFilePath) ?? null);
+  const projectRoot = $derived(activeProject ? joinPath(PROJECTS_ROOT, activeProject) : PROJECTS_ROOT);
+
+  function saveActiveProjectToStorage(name: string | null) {
+    try {
+      if (name) {
+        localStorage.setItem(STORAGE_KEY, name);
+      } else {
+        localStorage.removeItem(STORAGE_KEY);
+      }
+    } catch {
+      // Ignore storage errors (private mode, etc.)
+    }
+  }
+
+  function loadActiveProjectFromStorage(): string | null {
+    try {
+      return localStorage.getItem(STORAGE_KEY);
+    } catch {
+      return null;
+    }
+  }
+
+  function shellQuote(value: string): string {
+    return `'${value.replace(/'/g, `'\\''`)}'`;
+  }
+
+  function cdTerminalTo(dir: string) {
+    if (session && vmStatus === 'ready') {
+      session.write(`cd -- ${shellQuote(dir)}\r`);
+    }
+  }
+
+  async function refreshProjects(checkInitial = false) {
+    if (!session) return;
+    projectsLoading = true;
+    projectsError = null;
+    try {
+      const list = await listProjects(session);
+      projects = list;
+
+      if (checkInitial && !initialProjectChecked) {
+        initialProjectChecked = true;
+        const saved = loadActiveProjectFromStorage();
+        if (saved && list.some((p) => p.name === saved)) {
+          activeProject = saved;
+          cdTerminalTo(joinPath(PROJECTS_ROOT, saved));
+        } else {
+          activeProject = null;
+          if (saved) saveActiveProjectToStorage(null);
+        }
+      }
+    } catch (err) {
+      projectsError = err instanceof Error ? err.message : String(err);
+    } finally {
+      projectsLoading = false;
+    }
+  }
+
+  function handleSessionReady(vm: KernelSession) {
+    session = vm;
+    void refreshProjects(true);
+  }
+
+  function handleOpenProject(name: string) {
+    if (activeProject !== name) {
+      tabs = [];
+      activeFilePath = null;
+      cursorLine = 1;
+      cursorCol = 1;
+      cursorLang = 'plaintext';
+    }
+    activeProject = name;
+    saveActiveProjectToStorage(name);
+    cdTerminalTo(joinPath(PROJECTS_ROOT, name));
+  }
+
+  function handleBackToProjects() {
+    tabs = [];
+    activeFilePath = null;
+    activeProject = null;
+    saveActiveProjectToStorage(null);
+    if (session && vmStatus === 'ready') {
+      void refreshProjects(false);
+    }
+  }
+
+  async function handleCreateProject(name: string) {
+    if (!session) throw new Error('Debian VM is not ready');
+    await createProject(session, name);
+    await refreshProjects(false);
+    handleOpenProject(name);
+  }
+
+  async function handleDeleteProject(name: string) {
+    if (!session) throw new Error('Debian VM is not ready');
+    await deleteProject(session, name);
+    if (activeProject === name) {
+      activeProject = null;
+      tabs = [];
+      activeFilePath = null;
+      saveActiveProjectToStorage(null);
+    }
+    await refreshProjects(false);
+  }
+
+  async function openFile(path: string) {
+    if (!session) return;
+    const existing = tabs.find((t) => t.path === path);
+    if (existing) {
+      activeFilePath = path;
+      return;
+    }
+
+    const newTab: EditorTab = {
+      path,
+      content: '',
+      savedContent: '',
+      dirty: false,
+      saving: false,
+      loading: true,
+      error: null,
+      binary: false,
+      tooLarge: false,
+      size: 0,
+    };
+    tabs = [...tabs, newTab];
+    activeFilePath = path;
+
+    try {
+      const result = await readFile(session, path);
+      tabs = tabs.map((t) =>
+        t.path === path
+          ? {
+              ...t,
+              content: result.content,
+              savedContent: result.content,
+              dirty: false,
+              loading: false,
+              binary: result.binary,
+              tooLarge: result.tooLarge,
+              size: result.size,
+            }
+          : t
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      tabs = tabs.map((t) => (t.path === path ? { ...t, loading: false, error: msg } : t));
+    }
+  }
+
+  function closeTab(path: string) {
+    const idx = tabs.findIndex((t) => t.path === path);
+    if (idx === -1) return;
+    const nextTabs = tabs.filter((t) => t.path !== path);
+    tabs = nextTabs;
+    if (activeFilePath === path) {
+      if (nextTabs.length === 0) {
+        activeFilePath = null;
+      } else {
+        const nextIdx = Math.min(idx, nextTabs.length - 1);
+        activeFilePath = nextTabs[nextIdx].path;
+      }
+    }
+  }
+
+  function handleContentChange(path: string, content: string) {
+    tabs = tabs.map((t) =>
+      t.path === path
+        ? {
+            ...t,
+            content,
+            dirty: content !== t.savedContent,
+          }
+        : t
+    );
+  }
+
+  async function saveFile(path: string) {
+    if (!session) return;
+    const tab = tabs.find((t) => t.path === path);
+    if (!tab || !tab.dirty || tab.saving || tab.binary || tab.tooLarge) return;
+
+    tabs = tabs.map((t) => (t.path === path ? { ...t, saving: true } : t));
+    const snapshot = tab.content;
+    try {
+      await writeFile(session, path, snapshot);
+      tabs = tabs.map((t) =>
+        t.path === path
+          ? {
+              ...t,
+              savedContent: snapshot,
+              dirty: t.content !== snapshot,
+              saving: false,
+            }
+          : t
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      tabs = tabs.map((t) => (t.path === path ? { ...t, saving: false, error: msg } : t));
+    }
+  }
+
+  function handleFileRenamed(oldPath: string, newPath: string) {
+    const prefix = oldPath + '/';
+    tabs = tabs.map((t) => {
+      if (t.path === oldPath) return { ...t, path: newPath };
+      if (t.path.startsWith(prefix)) return { ...t, path: newPath + t.path.slice(oldPath.length) };
+      return t;
+    });
+    if (activeFilePath === oldPath) {
+      activeFilePath = newPath;
+    } else if (activeFilePath && activeFilePath.startsWith(prefix)) {
+      activeFilePath = newPath + activeFilePath.slice(oldPath.length);
+    }
+  }
+
+  function handleFileDeleted(deletedPath: string) {
+    const prefix = deletedPath + '/';
+    const remaining = tabs.filter((t) => t.path !== deletedPath && !t.path.startsWith(prefix));
+    tabs = remaining;
+    if (activeFilePath && (activeFilePath === deletedPath || activeFilePath.startsWith(prefix))) {
+      activeFilePath = remaining.length > 0 ? remaining[remaining.length - 1].path : null;
+    }
+  }
+
+  // Drag splitters
+  function startSidebarResize(e: PointerEvent) {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startWidth = sidebarWidth;
+
+    const onMove = (ev: PointerEvent) => {
+      const next = Math.max(160, Math.min(480, startWidth + (ev.clientX - startX)));
+      sidebarWidth = next;
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  }
+
+  function startTerminalResize(e: PointerEvent) {
+    e.preventDefault();
+    if (terminalMaximized) terminalMaximized = false;
+    const startY = e.clientY;
+    const startHeight = terminalHeight;
+    const maxHeight = Math.max(200, Math.floor(window.innerHeight * 0.72));
+
+    const onMove = (ev: PointerEvent) => {
+      const next = Math.max(100, Math.min(maxHeight, startHeight + (startY - ev.clientY)));
+      terminalHeight = next;
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  }
+
+  function handleKeydown(e: KeyboardEvent) {
+    const mod = e.ctrlKey || e.metaKey;
+    if (!mod) return;
+
+    const key = e.key.toLowerCase();
+    if (key === 'b') {
+      e.preventDefault();
+      sidebarVisible = !sidebarVisible;
+    } else if (e.key === '`') {
+      e.preventDefault();
+      terminalVisible = !terminalVisible;
+      if (terminalVisible) {
+        requestAnimationFrame(() => terminalPane?.focus());
+      }
+    } else if (key === 's' && activeProject && activeFilePath) {
+      e.preventDefault();
+      void saveFile(activeFilePath);
+    } else if (key === 'w' && activeProject && activeFilePath) {
+      e.preventDefault();
+      closeTab(activeFilePath);
+    }
+  }
 
   onMount(() => {
-    if (!containerEl) return;
+    window.addEventListener('keydown', handleKeydown);
+    return () => window.removeEventListener('keydown', handleKeydown);
+  });
 
-    const terminal = new Terminal({
-      cursorBlink: true,
-      cursorStyle: 'block',
-      fontFamily:
-        "ui-monospace, 'Cascadia Code', 'JetBrains Mono', 'Fira Code', Menlo, Monaco, Consolas, 'Liberation Mono', monospace",
-      fontSize: 14,
-      lineHeight: 1.5,
-      theme: {
-        background: '#0c0e11',
-        foreground: '#e6edf3',
-        cursor: '#e6edf3',
-        cursorAccent: '#0c0e11',
-        green: '#3fb950',
-      },
-    });
-
-    const fitAddon = new FitAddon();
-    terminal.loadAddon(fitAddon);
-    terminal.open(containerEl);
-    fitAddon.fit();
-    terminal.focus();
-
-    let session: KernelSession | undefined;
-    let disposed = false;
-    const abortController = new AbortController();
-
-    const dataDisposable = terminal.onData((data) => {
-      session?.write(data);
-    });
-
-    const resizeObserver = new ResizeObserver(() => {
-      fitAddon.fit();
-      session?.resize(terminal.cols, terminal.rows);
-    });
-    resizeObserver.observe(containerEl);
-
-    const writeStatus = (message: string) => {
-      if (!disposed) {
-        terminal.writeln(`\x1b[90m[unkernel] ${message}\x1b[0m`);
-      }
-    };
-
-    void (async () => {
-      try {
-        const vm = await bootKernel({
-          cols: terminal.cols,
-          rows: terminal.rows,
-          onOutput(bytes) {
-            if (!disposed) {
-              terminal.write(bytes);
-            }
-          },
-          onStatus: writeStatus,
-          signal: abortController.signal,
-        });
-
-        if (disposed) {
-          void vm.stop();
-          return;
-        }
-
-        session = vm;
-        vm.resize(terminal.cols, terminal.rows);
-
-        const result = await vm.exited;
-        if (!disposed) {
-          terminal.writeln(
-            `\r\n\x1b[90m[unkernel] exited (${result.kind}, code ${result.code}${result.reason ? `: ${result.reason}` : ''})\x1b[0m`
-          );
-          session = undefined;
-        }
-      } catch (err) {
-        if (disposed) return;
-        const message = err instanceof Error ? err.message : String(err);
-        terminal.writeln(`\r\n\x1b[31m[unkernel] failed to boot: ${message}\x1b[0m`);
-      }
-    })();
-
-    return () => {
-      disposed = true;
-      abortController.abort();
-      resizeObserver.disconnect();
-      dataDisposable.dispose();
-      const active = session;
-      session = undefined;
-      if (active) {
-        void active.stop();
-      }
-      terminal.dispose();
-    };
+  const statusLabel = $derived.by(() => {
+    switch (vmStatus) {
+      case 'booting':
+        return 'Booting Debian...';
+      case 'ready':
+        return 'Debian Ready';
+      case 'exited':
+        return 'VM Exited';
+      case 'error':
+        return 'VM Error';
+    }
   });
 </script>
 
-<main class="terminal-wrapper">
-  <div class="terminal-mount" bind:this={containerEl}></div>
-</main>
+<div class="ide-shell">
+  <div class="workspace-area" class:hidden={terminalVisible && terminalMaximized}>
+    {#if activeProject}
+      {#if sidebarVisible}
+        <div class="sidebar-container" style={`width: ${sidebarWidth}px`}>
+          <FileExplorer
+            bind:this={explorerRef}
+            {session}
+            {vmStatus}
+            projectName={activeProject}
+            rootPath={projectRoot}
+            {activeFilePath}
+            onOpenFile={openFile}
+            onFileRenamed={handleFileRenamed}
+            onFileDeleted={handleFileDeleted}
+            onBackToProjects={handleBackToProjects}
+          />
+        </div>
+        <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+        <div
+          class="splitter-v"
+          role="separator"
+          aria-orientation="vertical"
+          onpointerdown={startSidebarResize}
+        ></div>
+      {/if}
+
+      <div class="editor-container">
+        <EditorPane
+          {tabs}
+          activePath={activeFilePath}
+          {projectRoot}
+          onSelectTab={(path) => (activeFilePath = path)}
+          onCloseTab={closeTab}
+          onContentChange={handleContentChange}
+          onSave={saveFile}
+          onCursorChange={(line, col, lang) => {
+            cursorLine = line;
+            cursorCol = col;
+            cursorLang = lang;
+          }}
+        />
+      </div>
+    {:else}
+      <StartPage
+        {projects}
+        loading={projectsLoading}
+        {vmStatus}
+        error={projectsError}
+        onOpen={handleOpenProject}
+        onCreate={handleCreateProject}
+        onDelete={handleDeleteProject}
+        onRefresh={() => refreshProjects(false)}
+      />
+    {/if}
+  </div>
+
+  {#if terminalVisible && !terminalMaximized}
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+    <div
+      class="splitter-h"
+      role="separator"
+      aria-orientation="horizontal"
+      onpointerdown={startTerminalResize}
+    ></div>
+  {/if}
+
+  <div
+    class="terminal-container"
+    class:hidden={!terminalVisible}
+    class:maximized={terminalVisible && terminalMaximized}
+    style={terminalVisible && !terminalMaximized ? `height: ${terminalHeight}px` : undefined}
+  >
+    <TerminalPane
+      bind:this={terminalPane}
+      visible={terminalVisible}
+      maximized={terminalMaximized}
+      onToggleMaximize={() => (terminalMaximized = !terminalMaximized)}
+      onClose={() => {
+        terminalVisible = false;
+        terminalMaximized = false;
+      }}
+      onSessionReady={handleSessionReady}
+      onStatusChange={(status) => (vmStatus = status)}
+    />
+  </div>
+
+  <footer class="status-bar">
+    <div class="status-left">
+      <span class={`vm-badge ${vmStatus}`}>
+        <span class="vm-dot"></span>
+        {statusLabel}
+      </span>
+
+      {#if activeProject}
+        <button
+          class="status-btn"
+          onclick={handleBackToProjects}
+          title="Switch project (Start Page)"
+        >
+          Project: {activeProject}
+        </button>
+        <button
+          class="status-btn"
+          class:active={sidebarVisible}
+          onclick={() => (sidebarVisible = !sidebarVisible)}
+          title="Toggle Explorer (Ctrl+B)"
+        >
+          Explorer
+        </button>
+      {/if}
+
+      <button
+        class="status-btn"
+        class:active={terminalVisible}
+        onclick={() => {
+          terminalVisible = !terminalVisible;
+          if (!terminalVisible) terminalMaximized = false;
+        }}
+        title="Toggle Terminal (Ctrl+`)"
+      >
+        Terminal
+      </button>
+    </div>
+
+    <div class="status-right">
+      {#if activeTab && !activeTab.loading && !activeTab.error && !activeTab.binary && !activeTab.tooLarge}
+        <span>Ln {cursorLine}, Col {cursorCol}</span>
+        <span class="lang">{cursorLang}</span>
+        <span>UTF-8</span>
+      {/if}
+    </div>
+  </footer>
+</div>
 
 <style>
-  .terminal-wrapper {
+  .ide-shell {
     width: 100%;
     height: 100%;
-    padding: 16px 20px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
     background: var(--bg);
+  }
+
+  .workspace-area {
+    flex: 1;
+    min-height: 0;
+    display: flex;
     overflow: hidden;
   }
 
-  .terminal-mount {
-    width: 100%;
+  .workspace-area.hidden {
+    display: none;
+  }
+
+  .sidebar-container {
+    flex-shrink: 0;
     height: 100%;
     overflow: hidden;
   }
 
-  .terminal-mount :global(.xterm-viewport) {
-    overflow-y: auto !important;
+  .editor-container {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    overflow: hidden;
+  }
+
+  .splitter-v {
+    width: 4px;
+    background: var(--border);
+    cursor: col-resize;
+    flex-shrink: 0;
+    transition: background 0.1s ease;
+  }
+
+  .splitter-v:hover {
+    background: var(--accent);
+  }
+
+  .splitter-h {
+    height: 4px;
+    background: var(--border);
+    cursor: row-resize;
+    flex-shrink: 0;
+    transition: background 0.1s ease;
+  }
+
+  .splitter-h:hover {
+    background: var(--accent);
+  }
+
+  .terminal-container {
+    flex-shrink: 0;
+    width: 100%;
+    overflow: hidden;
+  }
+
+  .terminal-container.hidden {
+    display: none;
+  }
+
+  .terminal-container.maximized {
+    flex: 1;
+    height: auto !important;
+  }
+
+  .status-bar {
+    height: 24px;
+    padding: 0 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--header-bg);
+    border-top: 1px solid var(--border);
+    font-size: 11.5px;
+    color: var(--muted);
+    flex-shrink: 0;
+    user-select: none;
+  }
+
+  .status-left,
+  .status-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .vm-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--fg);
+    font-weight: 500;
+  }
+
+  .vm-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--muted);
+  }
+
+  .vm-badge.ready .vm-dot {
+    background: var(--prompt);
+  }
+
+  .vm-badge.booting .vm-dot {
+    background: var(--warning);
+  }
+
+  .vm-badge.error .vm-dot,
+  .vm-badge.exited .vm-dot {
+    background: var(--danger);
+  }
+
+  .status-btn {
+    padding: 1px 6px;
+    border-radius: 3px;
+    color: var(--muted);
+    font-size: 11.5px;
+  }
+
+  .status-btn:hover {
+    background: var(--hover);
+    color: var(--fg);
+  }
+
+  .status-btn.active {
+    color: var(--fg);
+  }
+
+  .lang {
+    text-transform: capitalize;
   }
 </style>
