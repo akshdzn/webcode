@@ -8,7 +8,7 @@ import {
   type KernelHandle,
 } from 'unkernel/web';
 
-export const DEFAULT_ALPINE_DISTRO_URL = '/distros/alpine.erofs';
+export const DEFAULT_DEBIAN_DISTRO_URL = '/distros/debian.erofs';
 
 export interface BootOptions {
   distroUrl?: string;
@@ -39,7 +39,7 @@ function formatProgress(progress: BootProgress): string | null {
     case 'instantiate':
       return 'Instantiating kernel...';
     case 'start':
-      return 'Booting Alpine Linux...';
+      return 'Booting Debian Linux...';
     default:
       return null;
   }
@@ -66,7 +66,7 @@ export async function bootKernel(options: BootOptions): Promise<KernelSession> {
   }
 
   const distroUrl =
-    options.distroUrl ?? (import.meta.env.VITE_DISTRO_URL || DEFAULT_ALPINE_DISTRO_URL);
+    options.distroUrl ?? (import.meta.env.VITE_DISTRO_URL || DEFAULT_DEBIAN_DISTRO_URL);
 
   if (typeof window !== 'undefined' && !window.crossOriginIsolated) {
     options.onStatus?.(
@@ -87,7 +87,7 @@ export async function bootKernel(options: BootOptions): Promise<KernelSession> {
     options.onStatus?.(`Networking enabled via Wisp (${wispUrl})`);
   }
 
-  options.onStatus?.(`Loading Alpine Linux from ${distroUrl}...`);
+  options.onStatus?.(`Loading Debian Linux from ${distroUrl}...`);
 
   const handle: KernelHandle = await createKernel({
     distro: distroUrl,

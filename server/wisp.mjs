@@ -6,9 +6,9 @@ import { WebSocket, WebSocketServer } from 'ws';
 const PORT = Number(process.env.PORT || 8080);
 const HOST = process.env.HOST || '0.0.0.0';
 const WISP_PATH = (process.env.WISP_PATH || '/wisp').replace(/\/+$/, '');
-const ALPINE_EROFS_URL =
-  process.env.ALPINE_EROFS_URL ||
-  'https://github.com/pithings/unkernel/releases/download/v0.3.0-261211-8c60aa6/alpine.erofs';
+const DEBIAN_EROFS_URL =
+  process.env.DEBIAN_EROFS_URL ||
+  'https://github.com/pithings/unkernel/releases/download/v0.3.0-261211-8c60aa6/debian.erofs';
 
 // Optional comma-separated allowlist of Origin headers for Wisp WebSocket connections.
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '')
@@ -101,7 +101,7 @@ async function handleDistroProxy(req, res) {
       headers.Range = req.headers.range;
     }
 
-    const upstream = await fetch(ALPINE_EROFS_URL, {
+    const upstream = await fetch(DEBIAN_EROFS_URL, {
       method: req.method,
       headers,
       redirect: 'follow',
@@ -135,14 +135,14 @@ async function handleDistroProxy(req, res) {
     Readable.fromWeb(upstream.body).pipe(res);
   } catch (err) {
     res.statusCode = 502;
-    res.end(`Failed to proxy alpine.erofs: ${err instanceof Error ? err.message : String(err)}`);
+    res.end(`Failed to proxy debian.erofs: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
 
 const server = http.createServer((req, res) => {
   const reqPath = (req.url || '/').split('?')[0];
 
-  if (reqPath === '/distros/alpine.erofs') {
+  if (reqPath === '/distros/debian.erofs') {
     void handleDistroProxy(req, res);
     return;
   }
