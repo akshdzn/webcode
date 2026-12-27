@@ -3,7 +3,6 @@
   import type { KernelSession } from './kernel';
   import {
     PROJECTS_ROOT,
-    baseName,
     createProject,
     deleteProject,
     joinPath,
@@ -16,15 +15,7 @@
   import FileExplorer from './lib/FileExplorer.svelte';
   import EditorPane, { type EditorTab } from './lib/EditorPane.svelte';
   import TerminalPane from './lib/TerminalPane.svelte';
-  import InstallModal from './lib/InstallModal.svelte';
-  import {
-    buildInstallAndRunCommand,
-    buildRunCommand,
-    checkBinaryInstalled,
-    getRunnerForPath,
-    shellQuote,
-    type RunnerSpec,
-  } from './lib/runner';
+  import { buildRunCommand, getRunnerForPath, shellQuote } from './lib/runner';
 
   const STORAGE_KEY = 'webcode.activeProject';
 
@@ -54,10 +45,6 @@
 
   let terminalPane: TerminalPane | undefined;
   let explorerRef: FileExplorer | undefined = $state();
-
-  // Runner state
-  let checkingRunner = $state(false);
-  let pendingInstall = $state<{ spec: RunnerSpec; filePath: string } | null>(null);
 
   const activeTab = $derived(tabs.find((t) => t.path === activeFilePath) ?? null);
   const projectRoot = $derived(activeProject ? joinPath(PROJECTS_ROOT, activeProject) : PROJECTS_ROOT);
@@ -265,7 +252,7 @@
   }
 
   async function runFile(path: string) {
-    if (!session || vmStatus !== 'ready' || checkingRunner) return;
+    if (!session || vmStatus !== 'ready') return;
     const spec = getRunnerForPath(path);
     if (!spec) return;
 
@@ -278,31 +265,8 @@
       if (updated?.error) return;
     }
 
-    checkingRunner = true;
-    try {
-      const installed = await checkBinaryInstalled(session, spec.binary);
-      if (installed) {
-        showAndFocusTerminal();
-        session.write(`${buildRunCommand(spec, path)}\r`);
-      } else {
-        pendingInstall = { spec, filePath: path };
-      }
-    } catch {
-      pendingInstall = { spec, filePath: path };
-    } finally {
-      checkingRunner = false;
-    }
-  }
-
-  function confirmInstallAndRun() {
-    if (!pendingInstall || !session || vmStatus !== 'ready') {
-      pendingInstall = null;
-      return;
-    }
-    const { spec, filePath } = pendingInstall;
-    pendingInstall = null;
     showAndFocusTerminal();
-    session.write(`${buildInstallAndRunCommand(spec, filePath)}\r`);
+    session.write(`${buildRunCommand(spec, path)}\r`);
   }
 
   function handleFileRenamed(oldPath: string, newPath: string) {
@@ -366,7 +330,7 @@
   }
 
   function handleKeydown(e: KeyboardEvent) {
-    if (e.key === 'F5' && activeProject && activeFilePath && !pendingInstall) {
+    if (e.key === 'F5' && activeProject && activeFilePath) {
       if (getRunnerForPath(activeFilePath)) {
         e.preventDefault();
         void runFile(activeFilePath);
@@ -448,7 +412,6 @@
           activePath={activeFilePath}
           {projectRoot}
           canRun={vmStatus === 'ready'}
-          isCheckingRunner={checkingRunner}
           onSelectTab={(path) => (activeFilePath = path)}
           onCloseTab={closeTab}
           onContentChange={handleContentChange}
@@ -550,14 +513,6 @@
       {/if}
     </div>
   </footer>
-
-  <InstallModal
-    open={Boolean(pendingInstall)}
-    spec={pendingInstall?.spec ?? null}
-    fileName={pendingInstall ? baseName(pendingInstall.filePath) : ''}
-    onCancel={() => (pendingInstall = null)}
-    onConfirm={confirmInstallAndRun}
-  />
 </div>
 
 <style>

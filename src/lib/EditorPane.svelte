@@ -22,7 +22,6 @@
     activePath: string | null;
     projectRoot: string;
     canRun: boolean;
-    isCheckingRunner: boolean;
     onSelectTab: (path: string) => void;
     onCloseTab: (path: string) => void;
     onContentChange: (path: string, content: string) => void;
@@ -36,7 +35,6 @@
     activePath,
     projectRoot,
     canRun,
-    isCheckingRunner,
     onSelectTab,
     onCloseTab,
     onContentChange,
@@ -226,13 +224,13 @@
           <button
             class="run-btn"
             onclick={() => onRun(activeTab.path)}
-            disabled={!canRun || isCheckingRunner || activeTab.saving}
+            disabled={!canRun || activeTab.saving}
             title={`Run ${activeRunner.label} file (F5)`}
           >
             <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
               <path d="M4 2.75a.75.75 0 0 1 1.15-.63l8.5 5.25a.75.75 0 0 1 0 1.26l-8.5 5.25A.75.75 0 0 1 4 13.25V2.75Z" />
             </svg>
-            {isCheckingRunner ? 'Checking...' : 'Run'}
+            Run
           </button>
         {/if}
       </div>
