@@ -3,6 +3,7 @@
   import type { KernelSession } from './kernel';
   import {
     PROJECTS_ROOT,
+    baseName,
     createProject,
     deleteProject,
     joinPath,
@@ -15,6 +16,15 @@
   import FileExplorer from './lib/FileExplorer.svelte';
   import EditorPane, { type EditorTab } from './lib/EditorPane.svelte';
   import TerminalPane from './lib/TerminalPane.svelte';
+  import InstallModal from './lib/InstallModal.svelte';
+  import {
+    buildInstallAndRunCommand,
+    buildRunCommand,
+    checkBinaryInstalled,
+    getRunnerForPath,
+    shellQuote,
+    type RunnerSpec,
+  } from './lib/runner';
 
   const STORAGE_KEY = 'webcode.activeProject';
 
@@ -45,6 +55,10 @@
   let terminalPane: TerminalPane | undefined;
   let explorerRef: FileExplorer | undefined = $state();
 
+  // Runner state
+  let checkingRunner = $state(false);
+  let pendingInstall = $state<{ spec: RunnerSpec; filePath: string } | null>(null);
+
   const activeTab = $derived(tabs.find((t) => t.path === activeFilePath) ?? null);
   const projectRoot = $derived(activeProject ? joinPath(PROJECTS_ROOT, activeProject) : PROJECTS_ROOT);
 
@@ -66,10 +80,6 @@
     } catch {
       return null;
     }
-  }
-
-  function shellQuote(value: string): string {
-    return `'${value.replace(/'/g, `'\\''`)}'`;
   }
 
   function cdTerminalTo(dir: string) {
@@ -248,6 +258,53 @@
     }
   }
 
+  function showAndFocusTerminal() {
+    terminalVisible = true;
+    terminalMaximized = false;
+    requestAnimationFrame(() => terminalPane?.focus());
+  }
+
+  async function runFile(path: string) {
+    if (!session || vmStatus !== 'ready' || checkingRunner) return;
+    const spec = getRunnerForPath(path);
+    if (!spec) return;
+
+    const tab = tabs.find((t) => t.path === path);
+    if (!tab || tab.loading || tab.error || tab.binary || tab.tooLarge) return;
+
+    if (tab.dirty) {
+      await saveFile(path);
+      const updated = tabs.find((t) => t.path === path);
+      if (updated?.error) return;
+    }
+
+    checkingRunner = true;
+    try {
+      const installed = await checkBinaryInstalled(session, spec.binary);
+      if (installed) {
+        showAndFocusTerminal();
+        session.write(`${buildRunCommand(spec, path)}\r`);
+      } else {
+        pendingInstall = { spec, filePath: path };
+      }
+    } catch {
+      pendingInstall = { spec, filePath: path };
+    } finally {
+      checkingRunner = false;
+    }
+  }
+
+  function confirmInstallAndRun() {
+    if (!pendingInstall || !session || vmStatus !== 'ready') {
+      pendingInstall = null;
+      return;
+    }
+    const { spec, filePath } = pendingInstall;
+    pendingInstall = null;
+    showAndFocusTerminal();
+    session.write(`${buildInstallAndRunCommand(spec, filePath)}\r`);
+  }
+
   function handleFileRenamed(oldPath: string, newPath: string) {
     const prefix = oldPath + '/';
     tabs = tabs.map((t) => {
@@ -309,6 +366,14 @@
   }
 
   function handleKeydown(e: KeyboardEvent) {
+    if (e.key === 'F5' && activeProject && activeFilePath && !pendingInstall) {
+      if (getRunnerForPath(activeFilePath)) {
+        e.preventDefault();
+        void runFile(activeFilePath);
+      }
+      return;
+    }
+
     const mod = e.ctrlKey || e.metaKey;
     if (!mod) return;
 
@@ -351,7 +416,7 @@
 </script>
 
 <div class="ide-shell">
-  <div class="workspace-area" class:hidden={terminalVisible && terminalMaximized}>
+  <div class={['workspace-area', { hidden: terminalVisible && terminalMaximized }]}>
     {#if activeProject}
       {#if sidebarVisible}
         <div class="sidebar-container" style={`width: ${sidebarWidth}px`}>
@@ -382,10 +447,13 @@
           {tabs}
           activePath={activeFilePath}
           {projectRoot}
+          canRun={vmStatus === 'ready'}
+          isCheckingRunner={checkingRunner}
           onSelectTab={(path) => (activeFilePath = path)}
           onCloseTab={closeTab}
           onContentChange={handleContentChange}
           onSave={saveFile}
+          onRun={runFile}
           onCursorChange={(line, col, lang) => {
             cursorLine = line;
             cursorCol = col;
@@ -418,9 +486,10 @@
   {/if}
 
   <div
-    class="terminal-container"
-    class:hidden={!terminalVisible}
-    class:maximized={terminalVisible && terminalMaximized}
+    class={[
+      'terminal-container',
+      { hidden: !terminalVisible, maximized: terminalVisible && terminalMaximized }
+    ]}
     style={terminalVisible && !terminalMaximized ? `height: ${terminalHeight}px` : undefined}
   >
     <TerminalPane
@@ -453,8 +522,7 @@
           Project: {activeProject}
         </button>
         <button
-          class="status-btn"
-          class:active={sidebarVisible}
+          class={['status-btn', { active: sidebarVisible }]}
           onclick={() => (sidebarVisible = !sidebarVisible)}
           title="Toggle Explorer (Ctrl+B)"
         >
@@ -463,8 +531,7 @@
       {/if}
 
       <button
-        class="status-btn"
-        class:active={terminalVisible}
+        class={['status-btn', { active: terminalVisible }]}
         onclick={() => {
           terminalVisible = !terminalVisible;
           if (!terminalVisible) terminalMaximized = false;
@@ -483,6 +550,14 @@
       {/if}
     </div>
   </footer>
+
+  <InstallModal
+    open={Boolean(pendingInstall)}
+    spec={pendingInstall?.spec ?? null}
+    fileName={pendingInstall ? baseName(pendingInstall.filePath) : ''}
+    onCancel={() => (pendingInstall = null)}
+    onConfirm={confirmInstallAndRun}
+  />
 </div>
 
 <style>

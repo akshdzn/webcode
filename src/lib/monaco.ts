@@ -4,6 +4,7 @@ import jsonWorker from 'monaco-editor/esm/vs/language/json/json.worker?worker';
 import cssWorker from 'monaco-editor/esm/vs/language/css/css.worker?worker';
 import htmlWorker from 'monaco-editor/esm/vs/language/html/html.worker?worker';
 import tsWorker from 'monaco-editor/esm/vs/language/typescript/ts.worker?worker';
+import { registerLanguageCompletions } from './completions';
 
 let initialized = false;
 
@@ -46,6 +47,8 @@ export function ensureMonacoSetup() {
       'scrollbarSlider.hoverBackground': '#3d4551cc',
     },
   });
+
+  registerLanguageCompletions(monaco);
 }
 
 export function languageFromPath(filePath: string): string {

@@ -149,7 +149,7 @@
   });
 </script>
 
-<section class="terminal-pane" class:hidden={!visible} aria-label="Terminal">
+<section class={['terminal-pane', { hidden: !visible }]} aria-label="Terminal">
   <div class="terminal-header">
     <span class="terminal-title">TERMINAL</span>
     <div class="terminal-actions">

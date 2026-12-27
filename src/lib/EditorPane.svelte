@@ -2,6 +2,7 @@
   import { onDestroy, onMount } from 'svelte';
   import { baseName, relativeTo } from '../fs';
   import { ensureMonacoSetup, languageFromPath, monaco, THEME_NAME } from './monaco';
+  import { getRunnerForPath } from './runner';
 
   export interface EditorTab {
     path: string;
@@ -20,10 +21,13 @@
     tabs: EditorTab[];
     activePath: string | null;
     projectRoot: string;
+    canRun: boolean;
+    isCheckingRunner: boolean;
     onSelectTab: (path: string) => void;
     onCloseTab: (path: string) => void;
     onContentChange: (path: string, content: string) => void;
     onSave: (path: string) => void;
+    onRun: (path: string) => void;
     onCursorChange: (line: number, col: number, language: string) => void;
   }
 
@@ -31,10 +35,13 @@
     tabs,
     activePath,
     projectRoot,
+    canRun,
+    isCheckingRunner,
     onSelectTab,
     onCloseTab,
     onContentChange,
     onSave,
+    onRun,
     onCursorChange,
   }: Props = $props();
 
@@ -49,6 +56,7 @@
   const showMonaco = $derived(
     Boolean(activeTab && !activeTab.loading && !activeTab.error && !activeTab.binary && !activeTab.tooLarge)
   );
+  const activeRunner = $derived(activeTab ? getRunnerForPath(activeTab.path) : null);
 
   function getOrCreateModel(tab: EditorTab): monaco.editor.ITextModel {
     let model = models.get(tab.path);
@@ -127,6 +135,14 @@
       scrollBeyondLastLine: false,
       renderWhitespace: 'selection',
       padding: { top: 8, bottom: 8 },
+      quickSuggestions: true,
+      suggestOnTriggerCharacters: true,
+      snippetSuggestions: 'top',
+      wordBasedSuggestions: 'currentDocument',
+      tabCompletion: 'on',
+      acceptSuggestionOnEnter: 'on',
+      autoClosingBrackets: 'always',
+      autoClosingQuotes: 'always',
     });
 
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
@@ -167,8 +183,8 @@
   {#if tabs.length > 0}
     <div class="tab-bar" role="tablist">
       {#each tabs as tab (tab.path)}
-        {@const isActive = tab.path === activePath}
-        <div class="tab" class:active={isActive} role="tab" aria-selected={isActive}>
+        {const isActive = $derived(tab.path === activePath)}
+        <div class={['tab', { active: isActive }]} role="tab" aria-selected={isActive}>
           <button class="tab-label" onclick={() => onSelectTab(tab.path)} title={tab.path}>
             <span class="tab-name">{baseName(tab.path)}</span>
             {#if tab.dirty}
@@ -206,12 +222,25 @@
         >
           Save
         </button>
+        {#if activeRunner && showMonaco}
+          <button
+            class="run-btn"
+            onclick={() => onRun(activeTab.path)}
+            disabled={!canRun || isCheckingRunner || activeTab.saving}
+            title={`Run ${activeRunner.label} file (F5)`}
+          >
+            <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+              <path d="M4 2.75a.75.75 0 0 1 1.15-.63l8.5 5.25a.75.75 0 0 1 0 1.26l-8.5 5.25A.75.75 0 0 1 4 13.25V2.75Z" />
+            </svg>
+            {isCheckingRunner ? 'Checking...' : 'Run'}
+          </button>
+        {/if}
       </div>
     </div>
   {/if}
 
   <div class="editor-body">
-    <div class="monaco-host" class:hidden={!showMonaco} bind:this={editorHost}></div>
+    <div class={['monaco-host', { hidden: !showMonaco }]} bind:this={editorHost}></div>
 
     {#if !activeTab}
       <div class="empty-state">
@@ -373,6 +402,30 @@
   .save-btn:hover:not(:disabled) {
     background: var(--hover);
     border-color: var(--accent);
+  }
+
+  .run-btn {
+    height: 20px;
+    padding: 0 8px;
+    border-radius: 3px;
+    border: 1px solid rgba(63, 185, 80, 0.45);
+    background: rgba(63, 185, 80, 0.12);
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--prompt);
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .run-btn svg {
+    width: 10px;
+    height: 10px;
+  }
+
+  .run-btn:hover:not(:disabled) {
+    background: rgba(63, 185, 80, 0.22);
+    border-color: var(--prompt);
   }
 
   .editor-body {

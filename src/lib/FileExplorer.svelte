@@ -400,7 +400,7 @@
         <div class="tree-row input-row" style={`padding-left: 10px`}>
           <span class="kind-dot">{pendingCreate.kind === 'folder' ? '▸' : '·'}</span>
           <input
-            use:focusEl
+            {@attach focusEl}
             class="inline-input"
             bind:value={createInput}
             placeholder={pendingCreate.kind === 'folder' ? 'folder name' : 'file name'}
@@ -417,17 +417,16 @@
         <div class="tree-message">Empty project folder.</div>
       {:else}
         {#each rows as row (row.entry.path)}
-          {@const entry = row.entry}
-          {@const isActive = activeFilePath === entry.path}
-          {@const isExpanded = Boolean(expanded[entry.path])}
+          {const entry = $derived(row.entry)}
+          {const isActive = $derived(activeFilePath === entry.path)}
+          {const isExpanded = $derived(Boolean(expanded[entry.path]))}
           <div
-            class="tree-row"
-            class:active={isActive}
+            class={['tree-row', { active: isActive }]}
             style={`padding-left: ${10 + row.depth * 14}px`}
           >
             {#if renamingPath === entry.path}
               <input
-                use:focusEl
+                {@attach focusEl}
                 class="inline-input"
                 bind:value={renameInput}
                 onkeydown={(e) => {
@@ -443,7 +442,7 @@
                 title={entry.path}
               >
                 {#if entry.isDir}
-                  <span class="chevron" class:open={isExpanded}>▸</span>
+                  <span class={['chevron', { open: isExpanded }]}>▸</span>
                   <svg class="entry-icon folder" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
                     <path d="M1.75 2A1.75 1.75 0 0 0 0 3.75v8.5C0 13.216.784 14 1.75 14h12.5A1.75 1.75 0 0 0 16 12.25v-6.5A1.75 1.75 0 0 0 14.25 4H7.5L6.29 2.79A1.75 1.75 0 0 0 5.05 2H1.75Z" />
                   </svg>
@@ -507,7 +506,7 @@
             <div class="tree-row input-row" style={`padding-left: ${10 + (row.depth + 1) * 14}px`}>
               <span class="kind-dot">{pendingCreate.kind === 'folder' ? '▸' : '·'}</span>
               <input
-                use:focusEl
+                {@attach focusEl}
                 class="inline-input"
                 bind:value={createInput}
                 placeholder={pendingCreate.kind === 'folder' ? 'folder name' : 'file name'}
