@@ -237,6 +237,33 @@ export async function renameEntry(
   }
 }
 
+export async function moveEntry(
+  session: KernelSession,
+  oldPath: string,
+  targetDir: string
+): Promise<string> {
+  const src = normalizePath(oldPath);
+  const dir = normalizePath(targetDir);
+  if (src === dir) return src;
+  if (dir.startsWith(src + '/')) {
+    throw new Error('Cannot move a folder into itself');
+  }
+  const dst = joinPath(dir, baseName(src));
+  if (src === dst) return src;
+  const res = await execUtf8(session, '/bin/sh', [
+    '-c',
+    'if [ -e "$2" ] || [ -L "$2" ]; then echo "An item with that name already exists in the destination" >&2; exit 1; fi; mkdir -p -- "$3" && mv -- "$1" "$2"',
+    '_',
+    src,
+    dst,
+    dir,
+  ]);
+  if (res.exitCode !== 0) {
+    throw new Error(res.stderr.trim() || `Failed to move ${src}`);
+  }
+  return dst;
+}
+
 export async function deleteEntry(session: KernelSession, targetPath: string): Promise<void> {
   const target = normalizePath(targetPath);
   if (target === '/' || target === '/root' || target === '/home' || target === '/home/user') {

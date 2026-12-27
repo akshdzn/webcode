@@ -7,6 +7,7 @@
     deleteEntry,
     joinPath,
     listDir,
+    moveEntry,
     parentDir,
     renameEntry,
     validateEntryName,
@@ -58,11 +59,17 @@
   let renamingPath = $state<string | null>(null);
   let renameInput = $state('');
   let confirmingDelete = $state<string | null>(null);
+  let draggedEntry = $state<FsEntry | null>(null);
+  let dropTargetDir = $state<string | null>(null);
 
   let lastLoadedKey = '';
   let refreshInFlight = false;
+  let autoExpandTimer: number | null = null;
+  let autoExpandTarget: string | null = null;
 
   const POLL_INTERVAL_MS = 2000;
+  const AUTO_EXPAND_DELAY_MS = 600;
+  const DRAG_MIME = 'application/x-webcode-path';
 
   function focusEl(node: HTMLInputElement) {
     node.focus();
@@ -167,7 +174,7 @@
 
     const tick = () => {
       if (document.hidden) return;
-      if (pendingCreate || renamingPath || confirmingDelete) return;
+      if (pendingCreate || renamingPath || confirmingDelete || draggedEntry) return;
       void refreshAll({ silent: true });
     };
 
@@ -307,6 +314,178 @@
     }
   }
 
+  function clearAutoExpand() {
+    if (autoExpandTimer !== null) {
+      window.clearTimeout(autoExpandTimer);
+      autoExpandTimer = null;
+    }
+    autoExpandTarget = null;
+  }
+
+  function clearDragState() {
+    clearAutoExpand();
+    draggedEntry = null;
+    dropTargetDir = null;
+  }
+
+  function canDropInto(entry: FsEntry | null, targetDir: string): boolean {
+    if (!entry || vmStatus !== 'ready' || !session) return false;
+    if (entry.path === targetDir) return false;
+    if (parentDir(entry.path) === targetDir) return false;
+    if (entry.isDir && targetDir.startsWith(entry.path + '/')) return false;
+    return true;
+  }
+
+  function scheduleAutoExpand(dirPath: string) {
+    if (dirPath === rootPath || expanded[dirPath]) {
+      clearAutoExpand();
+      return;
+    }
+    if (autoExpandTarget === dirPath) return;
+    clearAutoExpand();
+    autoExpandTarget = dirPath;
+    autoExpandTimer = window.setTimeout(() => {
+      autoExpandTimer = null;
+      autoExpandTarget = null;
+      if (!draggedEntry || expanded[dirPath]) return;
+      expanded = { ...expanded, [dirPath]: true };
+      if (!childrenMap[dirPath]) {
+        void loadDirEntries(dirPath);
+      }
+    }, AUTO_EXPAND_DELAY_MS);
+  }
+
+  function remapMovedFolderState(oldPath: string, newPath: string) {
+    const prefix = oldPath + '/';
+    const nextExpanded: Record<string, boolean> = {};
+    for (const [k, v] of Object.entries(expanded)) {
+      if (k === oldPath) {
+        nextExpanded[newPath] = v;
+      } else if (k.startsWith(prefix)) {
+        nextExpanded[newPath + k.slice(oldPath.length)] = v;
+      } else {
+        nextExpanded[k] = v;
+      }
+    }
+    expanded = nextExpanded;
+
+    const nextChildren: Record<string, FsEntry[]> = {};
+    for (const [k, v] of Object.entries(childrenMap)) {
+      if (k === oldPath) {
+        nextChildren[newPath] = v;
+      } else if (k.startsWith(prefix)) {
+        nextChildren[newPath + k.slice(oldPath.length)] = v;
+      } else {
+        nextChildren[k] = v;
+      }
+    }
+    childrenMap = nextChildren;
+  }
+
+  async function performMove(entry: FsEntry, targetDir: string) {
+    if (!session || !canDropInto(entry, targetDir)) return;
+    const oldPath = entry.path;
+    const srcDir = parentDir(oldPath);
+    actionError = null;
+    try {
+      const newPath = await moveEntry(session, oldPath, targetDir);
+      if (newPath === oldPath) return;
+      if (entry.isDir) {
+        remapMovedFolderState(oldPath, newPath);
+      }
+      if (targetDir !== rootPath && !expanded[targetDir]) {
+        expanded = { ...expanded, [targetDir]: true };
+      }
+      onFileRenamed(oldPath, newPath);
+      await loadDirEntries(srcDir);
+      if (targetDir !== srcDir) {
+        await loadDirEntries(targetDir);
+      }
+    } catch (e) {
+      actionError = e instanceof Error ? e.message : String(e);
+    }
+  }
+
+  function handleDragStart(e: DragEvent, entry: FsEntry) {
+    if (vmStatus !== 'ready' || renamingPath === entry.path || confirmingDelete === entry.path) {
+      e.preventDefault();
+      return;
+    }
+    draggedEntry = entry;
+    dropTargetDir = null;
+    actionError = null;
+    if (e.dataTransfer) {
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData(DRAG_MIME, entry.path);
+      e.dataTransfer.setData('text/plain', entry.path);
+    }
+  }
+
+  function handleDragEnd() {
+    clearDragState();
+  }
+
+  function handleRowDragOver(e: DragEvent, rowEntry: FsEntry) {
+    if (!draggedEntry) return;
+    const targetDir = rowEntry.isDir ? rowEntry.path : parentDir(rowEntry.path);
+    e.preventDefault();
+    e.stopPropagation();
+    if (canDropInto(draggedEntry, targetDir)) {
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+      dropTargetDir = targetDir;
+      if (rowEntry.isDir) {
+        scheduleAutoExpand(rowEntry.path);
+      } else {
+        clearAutoExpand();
+      }
+    } else {
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'none';
+      dropTargetDir = null;
+      clearAutoExpand();
+    }
+  }
+
+  function handleRowDrop(e: DragEvent, rowEntry: FsEntry) {
+    if (!draggedEntry) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const entry = draggedEntry;
+    const targetDir = rowEntry.isDir ? rowEntry.path : parentDir(rowEntry.path);
+    clearDragState();
+    void performMove(entry, targetDir);
+  }
+
+  function handleRootDragOver(e: DragEvent) {
+    if (!draggedEntry) return;
+    e.preventDefault();
+    clearAutoExpand();
+    if (canDropInto(draggedEntry, rootPath)) {
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+      dropTargetDir = rootPath;
+    } else {
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'none';
+      dropTargetDir = null;
+    }
+  }
+
+  function handleRootDragLeave(e: DragEvent) {
+    const current = e.currentTarget as HTMLElement | null;
+    const related = e.relatedTarget as Node | null;
+    if (current && related && current.contains(related)) return;
+    if (dropTargetDir) {
+      dropTargetDir = null;
+    }
+    clearAutoExpand();
+  }
+
+  function handleRootDrop(e: DragEvent) {
+    if (!draggedEntry) return;
+    e.preventDefault();
+    const entry = draggedEntry;
+    clearDragState();
+    void performMove(entry, rootPath);
+  }
+
   function fileExtColor(name: string): string {
     const ext = name.split('.').pop()?.toLowerCase() ?? '';
     switch (ext) {
@@ -340,7 +519,13 @@
 </script>
 
 <aside class="explorer" aria-label="File explorer">
-  <div class="explorer-header">
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div
+    class={['explorer-header', { 'drop-target-root': dropTargetDir === rootPath && Boolean(draggedEntry) }]}
+    ondragover={handleRootDragOver}
+    ondragleave={handleRootDragLeave}
+    ondrop={handleRootDrop}
+  >
     <button class="back-btn" onclick={onBackToProjects} title="Back to Projects">
       <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
         <path d="M9.78 12.78a.75.75 0 0 1-1.06 0L4.47 8.53a.75.75 0 0 1 0-1.06l4.25-4.25a.751.751 0 0 1 1.042.018.751.751 0 0 1 .018 1.042L6.06 8l3.72 3.72a.75.75 0 0 1 0 1.06Z" />
@@ -385,7 +570,13 @@
     </div>
   {/if}
 
-  <div class="tree-scroll">
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div
+    class={['tree-scroll', { 'drop-target-root': dropTargetDir === rootPath && Boolean(draggedEntry) }]}
+    ondragover={handleRootDragOver}
+    ondragleave={handleRootDragLeave}
+    ondrop={handleRootDrop}
+  >
     {#if vmStatus === 'booting'}
       <div class="tree-message">Waiting for Debian VM...</div>
     {:else if rootError}
@@ -420,9 +611,32 @@
           {const entry = $derived(row.entry)}
           {const isActive = $derived(activeFilePath === entry.path)}
           {const isExpanded = $derived(Boolean(expanded[entry.path]))}
+          {const isDragging = $derived(draggedEntry?.path === entry.path)}
+          {const isDropTarget = $derived(Boolean(draggedEntry) && entry.isDir && dropTargetDir === entry.path)}
+          {const isDropParent = $derived(
+            Boolean(draggedEntry) &&
+              dropTargetDir !== null &&
+              dropTargetDir !== rootPath &&
+              !entry.isDir &&
+              parentDir(entry.path) === dropTargetDir
+          )}
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
           <div
-            class={['tree-row', { active: isActive }]}
+            class={[
+              'tree-row',
+              {
+                active: isActive,
+                dragging: isDragging,
+                'drop-target': isDropTarget,
+                'drop-parent': isDropParent,
+              },
+            ]}
             style={`padding-left: ${10 + row.depth * 14}px`}
+            draggable={vmStatus === 'ready' && renamingPath !== entry.path && confirmingDelete !== entry.path}
+            ondragstart={(e) => handleDragStart(e, entry)}
+            ondragend={handleDragEnd}
+            ondragover={(e) => handleRowDragOver(e, entry)}
+            ondrop={(e) => handleRowDrop(e, entry)}
           >
             {#if renamingPath === entry.path}
               <input
@@ -638,6 +852,30 @@
 
   .tree-row.active {
     background: var(--active);
+  }
+
+  .tree-row.dragging {
+    opacity: 0.45;
+  }
+
+  .tree-row.drop-target {
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    outline: 1px solid var(--accent);
+    outline-offset: -1px;
+  }
+
+  .tree-row.drop-parent {
+    background: color-mix(in srgb, var(--accent) 9%, transparent);
+  }
+
+  .tree-scroll.drop-target-root {
+    background: color-mix(in srgb, var(--accent) 6%, transparent);
+    box-shadow: inset 0 0 0 1px var(--accent);
+  }
+
+  .explorer-header.drop-target-root {
+    background: color-mix(in srgb, var(--accent) 12%, var(--sidebar-bg));
+    border-bottom-color: var(--accent);
   }
 
   .row-main {
