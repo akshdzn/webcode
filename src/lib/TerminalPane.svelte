@@ -6,6 +6,7 @@
   import { Terminal } from '@xterm/xterm';
   import { FitAddon } from '@xterm/addon-fit';
   import '@xterm/xterm/css/xterm.css';
+  import GradientBg from './GradientBg.svelte';
   import { bootKernel, type KernelSession } from '../kernel';
 
   interface Props {
@@ -33,6 +34,26 @@
   let terminal: Terminal | undefined;
   let session: KernelSession | undefined;
 
+  const HOME_THEME = {
+    background: 'rgba(0, 0, 0, 0)',
+    foreground: '#090909',
+    cursor: '#090909',
+    cursorAccent: '#FEF0FF',
+    black: '#090909',
+    brightBlack: '#1f2430',
+    green: '#0b5d1e',
+    red: '#9b0030',
+    blue: '#0a3a8a',
+  };
+
+  const IDE_THEME = {
+    background: 'rgba(0, 0, 0, 0)',
+    foreground: '#e6edf3',
+    cursor: '#e6edf3',
+    cursorAccent: '#161616',
+    green: '#5dba00',
+  };
+
   export function focus() {
     terminal?.focus();
   }
@@ -41,6 +62,9 @@
     const _v = visible;
     const _e = embedded;
     const _m = maximized;
+    if (terminal) {
+      terminal.options.theme = _e ? HOME_THEME : IDE_THEME;
+    }
     if (_v || _e) {
       requestAnimationFrame(() => {
         fitAddon?.fit();
@@ -64,13 +88,7 @@
         "'Geist Mono', ui-monospace, 'Cascadia Code', 'JetBrains Mono', 'Fira Code', Menlo, Monaco, Consolas, 'Liberation Mono', monospace",
       fontSize: 13,
       lineHeight: 1.4,
-      theme: {
-        background: 'rgba(0, 0, 0, 0)',
-        foreground: '#e6edf3',
-        cursor: '#e6edf3',
-        cursorAccent: '#161616',
-        green: '#3fb950',
-      },
+      theme: embedded ? HOME_THEME : IDE_THEME,
     });
     terminal = term;
 
@@ -169,7 +187,9 @@
 </script>
 
 <section class={['terminal-pane', { hidden: !visible && !embedded, embedded }]} aria-label="Terminal">
-  {#if !embedded}
+  {#if embedded}
+    <GradientBg gridSize={8} pushInfluence={0.1} influenceRadius={0.1} />
+  {:else}
     <div class="terminal-header">
       <span class="terminal-title">Terminal</span>
       <div class="terminal-actions">
@@ -213,6 +233,7 @@
   }
 
   .terminal-pane.embedded {
+    position: relative;
     background: transparent;
     border-radius: 0;
   }
@@ -227,6 +248,8 @@
   }
 
   .terminal-pane.embedded .terminal-body {
+    position: relative;
+    z-index: 1;
     padding: 16px;
   }
 
