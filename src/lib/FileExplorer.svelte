@@ -1,5 +1,12 @@
 <script lang="ts">
   import { untrack } from 'svelte';
+  import RoundAltArrowLeftIcon from '@solar-icons/svelte/bold/round-alt-arrow-left';
+  import FileAddIcon from '@solar-icons/svelte/bold/file-add';
+  import AddFolderIcon from '@solar-icons/svelte/bold/add-folder';
+  import RefreshCircleIcon from '@solar-icons/svelte/bold/refresh-circle';
+  import FolderIcon from '@solar-icons/svelte/bold-duotone/folder';
+  import FileIcon from '@solar-icons/svelte/bold-duotone/file';
+  import { getFileDevicon } from './fileIcons';
   import type { KernelSession } from '../kernel';
   import {
     createDir,
@@ -64,8 +71,15 @@
 
   let lastLoadedKey = '';
   let refreshInFlight = false;
+  let refreshTurns = $state(0);
   let autoExpandTimer: number | null = null;
   let autoExpandTarget: string | null = null;
+
+  function handleRefreshClick() {
+    if (vmStatus !== 'ready') return;
+    refreshTurns += 1;
+    void refreshAll();
+  }
 
   const POLL_INTERVAL_MS = 2000;
   const AUTO_EXPAND_DELAY_MS = 600;
@@ -485,37 +499,6 @@
     clearDragState();
     void performMove(entry, rootPath);
   }
-
-  function fileExtColor(name: string): string {
-    const ext = name.split('.').pop()?.toLowerCase() ?? '';
-    switch (ext) {
-      case 'ts':
-      case 'tsx':
-      case 'mts':
-        return '#58a6ff';
-      case 'js':
-      case 'jsx':
-      case 'mjs':
-        return '#e3b341';
-      case 'json':
-        return '#d2a8ff';
-      case 'py':
-        return '#3fb950';
-      case 'html':
-      case 'svelte':
-        return '#f78166';
-      case 'css':
-      case 'scss':
-        return '#79c0ff';
-      case 'md':
-        return '#a5d6ff';
-      case 'sh':
-      case 'bash':
-        return '#56d364';
-      default:
-        return '#8b949e';
-    }
-  }
 </script>
 
 <aside class="explorer" aria-label="File explorer">
@@ -526,12 +509,12 @@
     ondragleave={handleRootDragLeave}
     ondrop={handleRootDrop}
   >
-    <button class="back-btn" onclick={onBackToProjects} title="Back to Projects">
-      <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-        <path d="M9.78 12.78a.75.75 0 0 1-1.06 0L4.47 8.53a.75.75 0 0 1 0-1.06l4.25-4.25a.751.751 0 0 1 1.042.018.751.751 0 0 1 .018 1.042L6.06 8l3.72 3.72a.75.75 0 0 1 0 1.06Z" />
-      </svg>
-    </button>
-    <span class="project-title" title={rootPath}>{projectName}</span>
+    <div class="header-left">
+      <button class="back-btn" onclick={onBackToProjects} title="Back to Projects" aria-label="Back to Projects">
+        <RoundAltArrowLeftIcon size={16} color="#ffffff" />
+      </button>
+      <span class="project-title" title={rootPath}>{projectName}</span>
+    </div>
     <div class="header-actions">
       <button
         class="icon-btn"
@@ -540,7 +523,7 @@
         title="New File"
         aria-label="New File"
       >
-        <svg viewBox="0 0 16 16" fill="currentColor"><path d="M9.5 1.5H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V5L9.5 1.5ZM4 2.5h4.5V6H12v7.5H4v-11Zm3.5 5h1v2h2v1h-2v2h-1v-2h-2v-1h2v-2Z" /></svg>
+        <FileAddIcon size={16} color="#ffffff" />
       </button>
       <button
         class="icon-btn"
@@ -549,16 +532,18 @@
         title="New Folder"
         aria-label="New Folder"
       >
-        <svg viewBox="0 0 16 16" fill="currentColor"><path d="M1.75 2A1.75 1.75 0 0 0 0 3.75v8.5C0 13.216.784 14 1.75 14h12.5A1.75 1.75 0 0 0 16 12.25v-6.5A1.75 1.75 0 0 0 14.25 4H7.5L6.29 2.79A1.75 1.75 0 0 0 5.05 2H1.75ZM8.5 7v2h2v1h-2v2h-1v-2h-2V9h2V7h1Z" /></svg>
+        <AddFolderIcon size={16} color="#ffffff" />
       </button>
       <button
         class="icon-btn"
-        onclick={() => refreshAll()}
+        onclick={handleRefreshClick}
         disabled={vmStatus !== 'ready'}
         title="Refresh Explorer"
         aria-label="Refresh Explorer"
       >
-        <svg viewBox="0 0 16 16" fill="currentColor"><path d="M1.705 8.005a.75.75 0 0 1 .834.656 5.5 5.5 0 0 0 9.592 2.97l-1.204-1.204a.25.25 0 0 1 .177-.427h3.646a.25.25 0 0 1 .25.25v3.646a.25.25 0 0 1-.427.177l-1.38-1.38A7.002 7.002 0 0 1 1.05 8.84a.75.75 0 0 1 .656-.834ZM8 2.5a5.487 5.487 0 0 0-4.131 1.869l1.204 1.204A.25.25 0 0 1 4.896 6H1.25A.25.25 0 0 1 1 5.75V2.104a.25.25 0 0 1 .427-.177l1.38 1.38A7.002 7.002 0 0 1 14.95 7.16a.75.75 0 0 1-1.49.178A5.5 5.5 0 0 0 8 2.5Z" /></svg>
+        <span class="refresh-icon" style={`transform: rotate(${refreshTurns * 360}deg)`}>
+          <RefreshCircleIcon size={16} color="#ffffff" />
+        </span>
       </button>
     </div>
   </div>
@@ -657,16 +642,19 @@
               >
                 {#if entry.isDir}
                   <span class={['chevron', { open: isExpanded }]}>▸</span>
-                  <svg class="entry-icon folder" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-                    <path d="M1.75 2A1.75 1.75 0 0 0 0 3.75v8.5C0 13.216.784 14 1.75 14h12.5A1.75 1.75 0 0 0 16 12.25v-6.5A1.75 1.75 0 0 0 14.25 4H7.5L6.29 2.79A1.75 1.75 0 0 0 5.05 2H1.75Z" />
-                  </svg>
+                  <span class="entry-icon folder" aria-hidden="true">
+                    <FolderIcon size={14} color="currentColor" />
+                  </span>
                 {:else}
+                  {const deviconClass = $derived(getFileDevicon(entry.name))}
                   <span class="chevron-spacer"></span>
-                  <span
-                    class="file-dot"
-                    style={`background: ${fileExtColor(entry.name)}`}
-                    aria-hidden="true"
-                  ></span>
+                  {#if deviconClass}
+                    <i class={`entry-devicon ${deviconClass}`} aria-hidden="true"></i>
+                  {:else}
+                    <span class="entry-icon file" aria-hidden="true">
+                      <FileIcon size={14} color="currentColor" />
+                    </span>
+                  {/if}
                 {/if}
                 <span class="entry-name">{entry.name}</span>
               </button>
@@ -744,52 +732,71 @@
     height: 100%;
     display: flex;
     flex-direction: column;
-    background: var(--sidebar-bg);
+    background: #ffffff0d;
+    border-radius: 16px;
     overflow: hidden;
     user-select: none;
   }
 
   .explorer-header {
-    height: 36px;
-    padding: 0 6px;
+    padding: 8px 8px 6px;
     display: flex;
     align-items: center;
-    gap: 4px;
-    border-bottom: 1px solid var(--border);
-    background: var(--sidebar-bg);
+    justify-content: space-between;
+    gap: 6px;
     flex-shrink: 0;
+  }
+
+  .header-left {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    flex: 1;
   }
 
   .back-btn,
   .icon-btn {
-    width: 24px;
-    height: 24px;
-    border-radius: 4px;
-    display: grid;
-    place-items: center;
-    color: var(--muted);
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: #ffffff;
+    opacity: 0.85;
     flex-shrink: 0;
+    transition: opacity 0.15s ease;
+  }
+
+  .refresh-icon {
+    width: 16px;
+    height: 16px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .back-btn:hover,
   .icon-btn:hover:not(:disabled) {
-    background: var(--hover);
-    color: var(--fg);
+    opacity: 1;
   }
 
-  .back-btn svg,
-  .icon-btn svg {
-    width: 14px;
-    height: 14px;
+  .icon-btn:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
   }
 
   .project-title {
     flex: 1;
     min-width: 0;
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
+    font-family: 'Allo', var(--font-ui);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1;
+    color: #ffffff;
+    opacity: 0.8;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -798,7 +805,8 @@
   .header-actions {
     display: flex;
     align-items: center;
-    gap: 2px;
+    gap: 4px;
+    flex-shrink: 0;
   }
 
   .explorer-error {
@@ -839,19 +847,22 @@
   }
 
   .tree-row {
-    height: 25px;
+    height: 24px;
+    margin: 0 4px;
+    border-radius: 8px;
     display: flex;
     align-items: center;
     padding-right: 6px;
     gap: 4px;
+    transition: background 0.1s ease;
   }
 
   .tree-row:hover {
-    background: var(--hover);
+    background: rgba(255, 255, 255, 0.06);
   }
 
   .tree-row.active {
-    background: var(--active);
+    background: rgba(255, 255, 255, 0.1);
   }
 
   .tree-row.dragging {
@@ -906,16 +917,32 @@
   .entry-icon.folder {
     width: 14px;
     height: 14px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     flex-shrink: 0;
-    color: var(--accent);
+    color: rgba(255, 255, 255, 0.8);
   }
 
-  .file-dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
+  .entry-icon.file {
+    width: 14px;
+    height: 14px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     flex-shrink: 0;
-    margin: 0 3px;
+    color: rgba(255, 255, 255, 0.55);
+  }
+
+  .entry-devicon {
+    width: 14px;
+    height: 14px;
+    font-size: 13px;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
   }
 
   .entry-name {

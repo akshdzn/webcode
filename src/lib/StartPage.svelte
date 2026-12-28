@@ -1,4 +1,7 @@
 <script lang="ts">
+  import RefreshCircleIcon from '@solar-icons/svelte/bold/refresh-circle';
+  import FolderIcon from '@solar-icons/svelte/bold-duotone/folder';
+  import TrashBinTrashIcon from '@solar-icons/svelte/bold/trash-bin-trash';
   import { PROJECTS_ROOT, validateEntryName, type FsEntry } from '../fs';
 
   interface Props {
@@ -28,9 +31,19 @@
   let formError = $state<string | null>(null);
   let confirmDelete = $state<string | null>(null);
   let deleting = $state<string | null>(null);
+  let refreshTurns = $state(0);
+
+  const isReady = $derived(vmStatus === 'ready');
+
+  function handleRefreshClick() {
+    if (!isReady || loading) return;
+    refreshTurns += 1;
+    onRefresh();
+  }
 
   async function handleCreate(e: SubmitEvent) {
     e.preventDefault();
+    if (!isReady) return;
     formError = null;
     const trimmed = newName.trim();
     const validationErr = validateEntryName(trimmed);
@@ -68,324 +81,301 @@
   }
 </script>
 
-<div class="start-page">
-  <div class="start-inner">
-    <header class="start-header">
-      <div class="brand">
-        <span class="brand-mark">&gt;_</span>
-        <div>
-          <h1>webcode</h1>
-          <p class="subtitle">Debian Linux IDE in the browser · <code>{PROJECTS_ROOT}</code></p>
-        </div>
-      </div>
-      <button
-        class="btn-ghost"
-        onclick={onRefresh}
-        disabled={vmStatus !== 'ready' || loading}
-        title="Refresh projects"
-      >
-        Refresh
-      </button>
-    </header>
+<div class="home-panel">
+  <header class="home-header">
+    <div class="brand">
+      <h1 class="brand-name">WEBCODE</h1>
+      <span class="brand-version">v0.1</span>
+    </div>
+    <button
+      class="refresh-btn"
+      onclick={handleRefreshClick}
+      disabled={!isReady || loading}
+      title="Refresh projects"
+      aria-label="Refresh projects"
+    >
+      <span class="refresh-icon" style={`transform: rotate(${refreshTurns * 360}deg)`}>
+        <RefreshCircleIcon size={24} color="#ffffff" />
+      </span>
+    </button>
+  </header>
 
+  <form class="create-form" onsubmit={handleCreate}>
+    <input
+      type="text"
+      bind:value={newName}
+      placeholder={isReady ? 'New project name' : ''}
+      disabled={!isReady || creating}
+      aria-label="New project name"
+    />
+    <button
+      type="submit"
+      class="create-btn"
+      disabled={!isReady || creating || !newName.trim()}
+    >
+      {creating ? '...' : 'CREATE'}
+    </button>
+  </form>
+
+  {#if formError}
+    <div class="inline-error">{formError}</div>
+  {/if}
+  {#if error}
+    <div class="inline-error">{error}</div>
+  {/if}
+
+  <div class="panel-body">
     {#if vmStatus === 'booting'}
-      <div class="state-card">
+      <div class="status-note">
         <span class="spinner"></span>
-        <span>Waiting for Debian VM to boot...</span>
+        <span>Booting Debian VM...</span>
       </div>
     {:else if vmStatus === 'error'}
-      <div class="state-card error">
-        <span>VM failed to boot. Check the terminal panel below for details.</span>
+      <div class="status-note error">
+        <span>VM failed to boot. Check the terminal for details.</span>
       </div>
     {:else if vmStatus === 'exited'}
-      <div class="state-card error">
+      <div class="status-note error">
         <span>Debian VM has exited. Reload the page to restart.</span>
       </div>
-    {:else}
-      <form class="create-form" onsubmit={handleCreate}>
-        <input
-          type="text"
-          bind:value={newName}
-          placeholder="New project name (e.g. my-app)"
-          disabled={creating}
-          aria-label="New project name"
-        />
-        <button type="submit" class="btn-primary" disabled={creating || !newName.trim()}>
-          {creating ? 'Creating...' : 'Create Project'}
-        </button>
-      </form>
+    {:else if loading && projects.length === 0}
+      <div class="status-note">
+        <span class="spinner"></span>
+        <span>Loading projects...</span>
+      </div>
+    {:else if projects.length > 0}
+      <ul class="project-list" aria-label="Projects">
+        {#each projects as project (project.path)}
+          <li class="project-row">
+            <button class="project-open" onclick={() => onOpen(project.name)}>
+              <span class="folder-icon" aria-hidden="true">
+                <FolderIcon size={18} color="#ffffff" />
+              </span>
+              <span class="project-name">{project.name}</span>
+              <span class="project-path">{project.path}</span>
+            </button>
 
-      {#if formError}
-        <div class="inline-error">{formError}</div>
-      {/if}
-      {#if error}
-        <div class="inline-error">{error}</div>
-      {/if}
-
-      <section class="projects-section">
-        <div class="section-label">
-          <span>PROJECTS</span>
-          <span class="count">{projects.length}</span>
-        </div>
-
-        {#if loading && projects.length === 0}
-          <div class="state-card">
-            <span class="spinner"></span>
-            <span>Loading projects...</span>
-          </div>
-        {:else if projects.length === 0}
-          <div class="empty-projects">
-            <p>No projects yet.</p>
-            <p class="hint">Create a project above to create a folder inside <code>{PROJECTS_ROOT}</code>.</p>
-          </div>
-        {:else}
-          <ul class="project-list">
-            {#each projects as project (project.path)}
-              <li class="project-row">
-                <button class="project-open" onclick={() => onOpen(project.name)}>
-                  <svg class="folder-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-                    <path d="M1.75 2A1.75 1.75 0 0 0 0 3.75v8.5C0 13.216.784 14 1.75 14h12.5A1.75 1.75 0 0 0 16 12.25v-6.5A1.75 1.75 0 0 0 14.25 4H7.5L6.29 2.79A1.75 1.75 0 0 0 5.05 2H1.75Z" />
-                  </svg>
-                  <span class="project-name">{project.name}</span>
-                  <span class="project-path">{project.path}</span>
+            <div class="project-actions">
+              {#if confirmDelete === project.name}
+                <span class="confirm-label">Delete?</span>
+                <button
+                  class="action-pill danger"
+                  disabled={deleting === project.name}
+                  onclick={() => handleDelete(project.name)}
+                >
+                  {deleting === project.name ? '...' : 'Yes'}
                 </button>
-
-                <div class="project-actions">
-                  {#if confirmDelete === project.name}
-                    <span class="confirm-label">Delete?</span>
-                    <button
-                      class="btn-danger-sm"
-                      disabled={deleting === project.name}
-                      onclick={() => handleDelete(project.name)}
-                    >
-                      {deleting === project.name ? '...' : 'Yes'}
-                    </button>
-                    <button
-                      class="btn-ghost-sm"
-                      disabled={deleting === project.name}
-                      onclick={() => (confirmDelete = null)}
-                    >
-                      No
-                    </button>
-                  {:else}
-                    <button
-                      class="btn-ghost-sm delete-btn"
-                      onclick={() => (confirmDelete = project.name)}
-                      title={`Delete ${project.name}`}
-                    >
-                      Delete
-                    </button>
-                  {/if}
-                </div>
-              </li>
-            {/each}
-          </ul>
-        {/if}
-      </section>
+                <button
+                  class="action-pill"
+                  disabled={deleting === project.name}
+                  onclick={() => (confirmDelete = null)}
+                >
+                  No
+                </button>
+              {:else}
+                <button
+                  class="icon-btn delete-btn"
+                  onclick={() => (confirmDelete = project.name)}
+                  title={`Delete ${project.name}`}
+                  aria-label={`Delete ${project.name}`}
+                >
+                  <TrashBinTrashIcon size={16} color="currentColor" />
+                </button>
+              {/if}
+            </div>
+          </li>
+        {/each}
+      </ul>
+    {:else}
+      <div class="empty-hint">
+        <span>No projects yet in <code>{PROJECTS_ROOT}</code></span>
+      </div>
     {/if}
   </div>
 </div>
 
 <style>
-  .start-page {
+  .home-panel {
     width: 100%;
     height: 100%;
-    overflow-y: auto;
-    background: var(--bg);
-    display: flex;
-    justify-content: center;
-    padding: 48px 24px 32px;
-  }
-
-  .start-inner {
-    width: 100%;
-    max-width: 680px;
     display: flex;
     flex-direction: column;
-    gap: 20px;
+    padding: 20px;
+    background: #ffffff0d;
+    border-radius: 16px;
+    overflow: hidden;
+    font-family: 'Allo', var(--font-ui);
   }
 
-  .start-header {
+  .home-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 16px;
+    height: 24px;
+    flex-shrink: 0;
   }
 
   .brand {
     display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 4px;
+  }
+
+  .brand-name {
+    font-family: 'Allo', var(--font-ui);
+    font-weight: 800;
+    font-size: 20px;
+    line-height: 1;
+    color: #ffffff;
+    letter-spacing: 0;
+  }
+
+  .brand-version {
+    opacity: 0.5;
+    font-family: 'Allo', var(--font-ui);
+    font-weight: 800;
+    font-size: 10px;
+    line-height: 1;
+    color: #ffffff;
+  }
+
+  .refresh-btn {
+    width: 24px;
+    height: 24px;
+    display: inline-flex;
     align-items: center;
-    gap: 14px;
+    justify-content: center;
+    border-radius: 50%;
+    color: #ffffff;
+    transition: opacity 0.15s ease;
   }
 
-  .brand-mark {
-    width: 40px;
-    height: 40px;
-    border-radius: 8px;
-    background: var(--header-bg);
-    border: 1px solid var(--border);
-    color: var(--prompt);
-    font-family: var(--font-mono);
-    font-weight: 700;
-    font-size: 16px;
-    display: grid;
-    place-items: center;
+  .refresh-icon {
+    width: 24px;
+    height: 24px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
-  h1 {
-    font-size: 22px;
-    font-weight: 600;
-    letter-spacing: -0.02em;
+  .refresh-btn:hover:not(:disabled) {
+    opacity: 0.8;
   }
 
-  .subtitle {
-    color: var(--muted);
-    font-size: 13px;
-    margin-top: 2px;
-  }
-
-  .subtitle code,
-  .hint code {
-    font-family: var(--font-mono);
-    color: var(--fg);
-    background: var(--header-bg);
-    padding: 1px 5px;
-    border-radius: 4px;
-    font-size: 12px;
+  .refresh-btn:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
   }
 
   .create-form {
+    margin-top: 12px;
     display: flex;
+    align-items: center;
     gap: 8px;
+    height: 36px;
+    flex-shrink: 0;
   }
 
   .create-form input {
     flex: 1;
+    min-width: 0;
     height: 36px;
-    padding: 0 12px;
-    background: var(--sidebar-bg);
-    border: 1px solid var(--border);
-    border-radius: 6px;
+    padding: 0 14px;
+    background: #ffffff0d;
+    border: 1px solid transparent;
+    border-radius: 12px;
+    color: #ffffff;
+    font-family: 'Allo', var(--font-ui);
+    font-size: 14px;
     outline: none;
+    transition: border-color 0.15s ease, background 0.15s ease;
+  }
+
+  .create-form input::placeholder {
+    color: rgba(255, 255, 255, 0.35);
   }
 
   .create-form input:focus {
-    border-color: var(--accent);
+    border-color: rgba(255, 255, 255, 0.2);
+    background: rgba(255, 255, 255, 0.08);
   }
 
-  .btn-primary {
+  .create-form input:disabled {
+    opacity: 0.7;
+    cursor: not-allowed;
+  }
+
+  .create-btn {
+    min-width: 112px;
     height: 36px;
-    padding: 0 16px;
-    border-radius: 6px;
-    background: #238636;
-    color: #fff;
-    font-weight: 500;
+    padding: 8px 25px 9px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: #ff0051;
+    border-radius: 36px;
+    font-family: 'Allo', var(--font-ui);
+    font-weight: 600;
+    font-size: 16px;
+    line-height: 1;
+    color: #ffffff;
+    white-space: nowrap;
+    flex-shrink: 0;
+    transition: filter 0.15s ease, opacity 0.15s ease, transform 0.1s ease;
   }
 
-  .btn-primary:hover:not(:disabled) {
-    background: #2ea043;
+  .create-btn:hover:not(:disabled) {
+    filter: brightness(1.08);
   }
 
-  .btn-ghost {
-    height: 30px;
-    padding: 0 12px;
-    border-radius: 6px;
-    border: 1px solid var(--border);
-    color: var(--fg);
+  .create-btn:active:not(:disabled) {
+    transform: scale(0.98);
   }
 
-  .btn-ghost:hover:not(:disabled) {
-    background: var(--hover);
-  }
-
-  .btn-ghost-sm,
-  .btn-danger-sm {
-    height: 24px;
-    padding: 0 8px;
-    border-radius: 4px;
-    font-size: 12px;
-  }
-
-  .btn-ghost-sm {
-    color: var(--muted);
-    border: 1px solid transparent;
-  }
-
-  .btn-ghost-sm:hover:not(:disabled) {
-    background: var(--header-bg);
-    color: var(--fg);
-    border-color: var(--border);
-  }
-
-  .delete-btn:hover:not(:disabled) {
-    color: var(--danger);
-  }
-
-  .btn-danger-sm {
-    background: #da3633;
-    color: #fff;
-  }
-
-  .btn-danger-sm:hover:not(:disabled) {
-    background: #f85149;
+  .create-btn:disabled {
+    opacity: 1;
+    cursor: not-allowed;
   }
 
   .inline-error {
+    margin-top: 10px;
     padding: 8px 12px;
-    border-radius: 6px;
-    border: 1px solid #f8514955;
-    background: #f8514915;
-    color: var(--danger);
+    border-radius: 10px;
+    background: rgba(255, 0, 81, 0.12);
+    color: #ff6b93;
     font-size: 12px;
+    flex-shrink: 0;
   }
 
-  .projects-section {
+  .panel-body {
+    flex: 1;
+    min-height: 0;
+    margin-top: 16px;
+    overflow-y: auto;
     display: flex;
     flex-direction: column;
-    gap: 8px;
-  }
-
-  .section-label {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.06em;
-    color: var(--muted);
-    padding: 0 2px;
-  }
-
-  .count {
-    background: var(--header-bg);
-    border: 1px solid var(--border);
-    padding: 0 6px;
-    border-radius: 999px;
-    font-size: 11px;
   }
 
   .project-list {
     list-style: none;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    overflow: hidden;
-    background: var(--sidebar-bg);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
   }
 
   .project-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    border-bottom: 1px solid var(--border);
-    padding-right: 10px;
-  }
-
-  .project-row:last-child {
-    border-bottom: none;
+    border-radius: 12px;
+    padding-right: 8px;
+    transition: background 0.12s ease;
   }
 
   .project-row:hover {
-    background: var(--hover);
+    background: #ffffff0d;
   }
 
   .project-open {
@@ -394,20 +384,22 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 11px 14px;
+    padding: 10px 12px;
     text-align: left;
   }
 
   .folder-icon {
-    width: 16px;
-    height: 16px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     flex-shrink: 0;
-    color: var(--accent);
+    opacity: 0.85;
   }
 
   .project-name {
-    font-weight: 500;
-    color: var(--fg);
+    font-weight: 600;
+    font-size: 14px;
+    color: #ffffff;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -415,67 +407,93 @@
 
   .project-path {
     margin-left: auto;
-    color: var(--muted);
+    color: rgba(255, 255, 255, 0.35);
     font-family: var(--font-mono);
-    font-size: 12px;
+    font-size: 11px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    padding-left: 12px;
+    padding-left: 10px;
   }
 
   .project-actions {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 4px;
     flex-shrink: 0;
+  }
+
+  .icon-btn {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: rgba(255, 255, 255, 0.45);
+    transition: color 0.12s ease, background 0.12s ease;
+  }
+
+  .delete-btn:hover:not(:disabled) {
+    color: #ff0051;
+    background: rgba(255, 0, 81, 0.12);
   }
 
   .confirm-label {
     font-size: 12px;
-    color: var(--danger);
+    color: #ff6b93;
+    margin-right: 2px;
   }
 
-  .state-card,
-  .empty-projects {
+  .action-pill {
+    height: 24px;
+    padding: 0 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    background: #ffffff14;
+    color: rgba(255, 255, 255, 0.85);
+  }
+
+  .action-pill:hover:not(:disabled) {
+    background: #ffffff24;
+  }
+
+  .action-pill.danger {
+    background: #ff0051;
+    color: #ffffff;
+  }
+
+  .status-note,
+  .empty-hint {
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 18px 16px;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    background: var(--sidebar-bg);
-    color: var(--muted);
+    padding: 12px 14px;
+    border-radius: 12px;
+    color: rgba(255, 255, 255, 0.5);
+    font-size: 13px;
   }
 
-  .empty-projects {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 4px;
+  .status-note.error {
+    color: #ff6b93;
+    background: rgba(255, 0, 81, 0.1);
   }
 
-  .empty-projects p {
-    color: var(--fg);
-  }
-
-  .empty-projects .hint {
-    color: var(--muted);
+  .empty-hint code {
+    font-family: var(--font-mono);
+    color: rgba(255, 255, 255, 0.75);
     font-size: 12px;
-  }
-
-  .state-card.error {
-    color: var(--danger);
-    border-color: #f8514955;
-    background: #f8514912;
   }
 
   .spinner {
     width: 14px;
     height: 14px;
-    border: 2px solid var(--border);
-    border-top-color: var(--accent);
+    border: 2px solid rgba(255, 255, 255, 0.15);
+    border-top-color: #ffffff;
     border-radius: 50%;
     animation: spin 0.8s linear infinite;
+    flex-shrink: 0;
   }
 
   @keyframes spin {

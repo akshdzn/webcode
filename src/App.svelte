@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import CodeSquareIcon from '@solar-icons/svelte/bold/code-square';
+  import FolderIcon from '@solar-icons/svelte/bold/folder';
   import type { KernelSession } from './kernel';
   import {
     PROJECTS_ROOT,
@@ -31,10 +33,10 @@
 
   // Workbench layout state
   let sidebarVisible = $state(true);
-  let sidebarWidth = $state(240);
+  let sidebarWidth = $state(243);
   let terminalVisible = $state(true);
   let terminalMaximized = $state(false);
-  let terminalHeight = $state(220);
+  let terminalHeight = $state(152);
 
   // Editor tab state
   let tabs = $state<EditorTab[]>([]);
@@ -379,140 +381,149 @@
   });
 </script>
 
-<div class="ide-shell">
-  <div class={['workspace-area', { hidden: terminalVisible && terminalMaximized }]}>
-    {#if activeProject}
-      {#if sidebarVisible}
-        <div class="sidebar-container" style={`width: ${sidebarWidth}px`}>
-          <FileExplorer
-            bind:this={explorerRef}
-            {session}
-            {vmStatus}
-            projectName={activeProject}
-            rootPath={projectRoot}
-            {activeFilePath}
-            onOpenFile={openFile}
-            onFileRenamed={handleFileRenamed}
-            onFileDeleted={handleFileDeleted}
-            onBackToProjects={handleBackToProjects}
+<div class={['ide-shell', { 'home-mode': !activeProject }]}>
+  <div class="main-row">
+    <div class={['workspace-area', { hidden: activeProject && terminalVisible && terminalMaximized }]}>
+      {#if activeProject}
+        {#if sidebarVisible}
+          <div class="sidebar-container" style={`width: ${sidebarWidth}px`}>
+            <FileExplorer
+              bind:this={explorerRef}
+              {session}
+              {vmStatus}
+              projectName={activeProject}
+              rootPath={projectRoot}
+              {activeFilePath}
+              onOpenFile={openFile}
+              onFileRenamed={handleFileRenamed}
+              onFileDeleted={handleFileDeleted}
+              onBackToProjects={handleBackToProjects}
+            />
+          </div>
+          <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+          <div
+            class="splitter-v"
+            role="separator"
+            aria-orientation="vertical"
+            onpointerdown={startSidebarResize}
+          ></div>
+        {/if}
+
+        <div class="editor-container">
+          <EditorPane
+            {tabs}
+            activePath={activeFilePath}
+            {projectRoot}
+            canRun={vmStatus === 'ready'}
+            onSelectTab={(path) => (activeFilePath = path)}
+            onCloseTab={closeTab}
+            onContentChange={handleContentChange}
+            onSave={saveFile}
+            onRun={runFile}
+            onCursorChange={(line, col, lang) => {
+              cursorLine = line;
+              cursorCol = col;
+              cursorLang = lang;
+            }}
           />
         </div>
-        <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-        <div
-          class="splitter-v"
-          role="separator"
-          aria-orientation="vertical"
-          onpointerdown={startSidebarResize}
-        ></div>
-      {/if}
-
-      <div class="editor-container">
-        <EditorPane
-          {tabs}
-          activePath={activeFilePath}
-          {projectRoot}
-          canRun={vmStatus === 'ready'}
-          onSelectTab={(path) => (activeFilePath = path)}
-          onCloseTab={closeTab}
-          onContentChange={handleContentChange}
-          onSave={saveFile}
-          onRun={runFile}
-          onCursorChange={(line, col, lang) => {
-            cursorLine = line;
-            cursorCol = col;
-            cursorLang = lang;
-          }}
+      {:else}
+        <StartPage
+          {projects}
+          loading={projectsLoading}
+          {vmStatus}
+          error={projectsError}
+          onOpen={handleOpenProject}
+          onCreate={handleCreateProject}
+          onDelete={handleDeleteProject}
+          onRefresh={() => refreshProjects(false)}
         />
-      </div>
-    {:else}
-      <StartPage
-        {projects}
-        loading={projectsLoading}
-        {vmStatus}
-        error={projectsError}
-        onOpen={handleOpenProject}
-        onCreate={handleCreateProject}
-        onDelete={handleDeleteProject}
-        onRefresh={() => refreshProjects(false)}
-      />
+      {/if}
+    </div>
+
+    {#if activeProject && terminalVisible && !terminalMaximized}
+      <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+      <div
+        class="splitter-h"
+        role="separator"
+        aria-orientation="horizontal"
+        onpointerdown={startTerminalResize}
+      ></div>
     {/if}
-  </div>
 
-  {#if terminalVisible && !terminalMaximized}
-    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
     <div
-      class="splitter-h"
-      role="separator"
-      aria-orientation="horizontal"
-      onpointerdown={startTerminalResize}
-    ></div>
-  {/if}
-
-  <div
-    class={[
-      'terminal-container',
-      { hidden: !terminalVisible, maximized: terminalVisible && terminalMaximized }
-    ]}
-    style={terminalVisible && !terminalMaximized ? `height: ${terminalHeight}px` : undefined}
-  >
-    <TerminalPane
-      bind:this={terminalPane}
-      visible={terminalVisible}
-      maximized={terminalMaximized}
-      onToggleMaximize={() => (terminalMaximized = !terminalMaximized)}
-      onClose={() => {
-        terminalVisible = false;
-        terminalMaximized = false;
-      }}
-      onSessionReady={handleSessionReady}
-      onStatusChange={(status) => (vmStatus = status)}
-    />
+      class={[
+        'terminal-container',
+        {
+          hidden: activeProject && !terminalVisible,
+          maximized: activeProject && terminalVisible && terminalMaximized,
+          'home-terminal': !activeProject,
+        }
+      ]}
+      style={activeProject && terminalVisible && !terminalMaximized ? `height: ${terminalHeight}px` : undefined}
+    >
+      <TerminalPane
+        bind:this={terminalPane}
+        visible={!activeProject || terminalVisible}
+        maximized={terminalMaximized}
+        embedded={!activeProject}
+        onToggleMaximize={() => (terminalMaximized = !terminalMaximized)}
+        onClose={() => {
+          terminalVisible = false;
+          terminalMaximized = false;
+        }}
+        onSessionReady={handleSessionReady}
+        onStatusChange={(status) => (vmStatus = status)}
+      />
+    </div>
   </div>
 
-  <footer class="status-bar">
-    <div class="status-left">
-      <span class={`vm-badge ${vmStatus}`}>
-        <span class="vm-dot"></span>
-        {statusLabel}
-      </span>
+  {#if activeProject}
+    <footer class="status-bar">
+      <div class="status-left">
+        <span class={`vm-badge ${vmStatus}`} title={statusLabel}>
+          <span class="vm-dot"></span>
+          <button
+            class="status-project-btn"
+            onclick={handleBackToProjects}
+            title="Switch project (Home)"
+          >
+            {activeProject}
+          </button>
+        </span>
 
-      {#if activeProject}
-        <button
-          class="status-btn"
-          onclick={handleBackToProjects}
-          title="Switch project (Start Page)"
-        >
-          Project: {activeProject}
-        </button>
-        <button
-          class={['status-btn', { active: sidebarVisible }]}
-          onclick={() => (sidebarVisible = !sidebarVisible)}
-          title="Toggle Explorer (Ctrl+B)"
-        >
-          Explorer
-        </button>
-      {/if}
+        <div class="status-icons">
+          <button
+            class={['status-icon-btn', { active: terminalVisible }]}
+            onclick={() => {
+              terminalVisible = !terminalVisible;
+              if (!terminalVisible) terminalMaximized = false;
+            }}
+            title="Toggle Terminal (Ctrl+`)"
+            aria-label="Toggle Terminal"
+          >
+            <CodeSquareIcon size={12} color="currentColor" />
+          </button>
+          <button
+            class={['status-icon-btn', { active: sidebarVisible }]}
+            onclick={() => (sidebarVisible = !sidebarVisible)}
+            title="Toggle Explorer (Ctrl+B)"
+            aria-label="Toggle Explorer"
+          >
+            <FolderIcon size={12} color="currentColor" />
+          </button>
+        </div>
+      </div>
 
-      <button
-        class={['status-btn', { active: terminalVisible }]}
-        onclick={() => {
-          terminalVisible = !terminalVisible;
-          if (!terminalVisible) terminalMaximized = false;
-        }}
-        title="Toggle Terminal (Ctrl+`)"
-      >
-        Terminal
-      </button>
-    </div>
-
-    <div class="status-right">
-      {#if activeTab && !activeTab.loading && !activeTab.error && !activeTab.binary && !activeTab.tooLarge}
-        <span>Ln {cursorLine}, Col {cursorCol}</span>
-        <span class="lang">{cursorLang}</span>
-        <span>UTF-8</span>
-      {/if}
-    </div>
-  </footer>
+      <div class="status-right">
+        {#if activeTab && !activeTab.loading && !activeTab.error && !activeTab.binary && !activeTab.tooLarge}
+          <span>Ln{cursorLine}, Col{cursorCol}</span>
+          <span class="lang">{cursorLang}</span>
+          <span>UTF-8</span>
+        {/if}
+      </div>
+    </footer>
+  {/if}
 </div>
 
 <style>
@@ -522,7 +533,22 @@
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    background: var(--bg);
+    background: #090909;
+  }
+
+  .main-row {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    padding: 8px 8px 0;
+  }
+
+  .ide-shell.home-mode .main-row {
+    flex-direction: row;
+    padding: 8px;
+    gap: 8px;
   }
 
   .workspace-area {
@@ -530,6 +556,11 @@
     min-height: 0;
     display: flex;
     overflow: hidden;
+  }
+
+  .ide-shell.home-mode .workspace-area {
+    flex: 0 0 clamp(320px, 41.9%, 493px);
+    height: 100%;
   }
 
   .workspace-area.hidden {
@@ -550,27 +581,51 @@
   }
 
   .splitter-v {
-    width: 4px;
-    background: var(--border);
+    width: 8px;
+    background: transparent;
     cursor: col-resize;
     flex-shrink: 0;
-    transition: background 0.1s ease;
+    position: relative;
   }
 
-  .splitter-v:hover {
-    background: var(--accent);
+  .splitter-v::after {
+    content: '';
+    position: absolute;
+    left: 3px;
+    top: 16px;
+    bottom: 16px;
+    width: 2px;
+    border-radius: 2px;
+    background: transparent;
+    transition: background 0.12s ease;
+  }
+
+  .splitter-v:hover::after {
+    background: rgba(255, 255, 255, 0.25);
   }
 
   .splitter-h {
-    height: 4px;
-    background: var(--border);
+    height: 8px;
+    background: transparent;
     cursor: row-resize;
     flex-shrink: 0;
-    transition: background 0.1s ease;
+    position: relative;
   }
 
-  .splitter-h:hover {
-    background: var(--accent);
+  .splitter-h::after {
+    content: '';
+    position: absolute;
+    top: 3px;
+    left: 16px;
+    right: 16px;
+    height: 2px;
+    border-radius: 2px;
+    background: transparent;
+    transition: background 0.12s ease;
+  }
+
+  .splitter-h:hover::after {
+    background: rgba(255, 255, 255, 0.25);
   }
 
   .terminal-container {
@@ -588,16 +643,26 @@
     height: auto !important;
   }
 
+  .terminal-container.home-terminal {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    background: #ffffff0d;
+    border-radius: 16px;
+    overflow: hidden;
+  }
+
   .status-bar {
-    height: 24px;
-    padding: 0 10px;
+    height: 20px;
+    padding: 0 8px;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    background: var(--header-bg);
-    border-top: 1px solid var(--border);
-    font-size: 11.5px;
-    color: var(--muted);
+    background: #090909;
+    font-family: 'Allo', var(--font-ui);
+    font-size: 10px;
+    line-height: 1;
+    color: rgba(255, 255, 255, 0.5);
     flex-shrink: 0;
     user-select: none;
   }
@@ -606,51 +671,74 @@
   .status-right {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
   }
 
   .vm-badge {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    color: var(--fg);
-    font-weight: 500;
+    gap: 8px;
   }
 
   .vm-dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--muted);
+    width: 4px;
+    height: 4px;
+    border-radius: 32px;
+    background: rgba(255, 255, 255, 0.4);
+    flex-shrink: 0;
   }
 
   .vm-badge.ready .vm-dot {
-    background: var(--prompt);
+    background: #5dba00;
+    box-shadow: 0 0 2px #5dba00, 0 0 8px #5dba00;
   }
 
   .vm-badge.booting .vm-dot {
-    background: var(--warning);
+    background: #d29922;
+    box-shadow: 0 0 2px #d29922, 0 0 8px #d29922;
   }
 
   .vm-badge.error .vm-dot,
   .vm-badge.exited .vm-dot {
-    background: var(--danger);
+    background: #ff0051;
+    box-shadow: 0 0 2px #ff0051, 0 0 8px #ff0051;
   }
 
-  .status-btn {
-    padding: 1px 6px;
-    border-radius: 3px;
-    color: var(--muted);
-    font-size: 11.5px;
+  .status-project-btn {
+    font-family: 'Allo', var(--font-ui);
+    font-size: 10px;
+    color: rgba(255, 255, 255, 0.5);
+    transition: color 0.12s ease;
   }
 
-  .status-btn:hover {
-    background: var(--hover);
-    color: var(--fg);
+  .status-project-btn:hover {
+    color: #ffffff;
   }
 
-  .status-btn.active {
-    color: var(--fg);
+  .status-icons {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: 4px;
+  }
+
+  .status-icon-btn {
+    width: 12px;
+    height: 12px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: #ffffff;
+    opacity: 0.35;
+    transition: opacity 0.15s ease;
+  }
+
+  .status-icon-btn.active {
+    opacity: 0.9;
+  }
+
+  .status-icon-btn:hover {
+    opacity: 1;
   }
 
   .lang {

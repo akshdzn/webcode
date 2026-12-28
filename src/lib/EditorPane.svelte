@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
   import { baseName, relativeTo } from '../fs';
+  import FileIcon from '@solar-icons/svelte/bold-duotone/file';
+  import { getFileDevicon } from './fileIcons';
   import { ensureMonacoSetup, languageFromPath, monaco, THEME_NAME } from './monaco';
   import { getRunnerForPath } from './runner';
 
@@ -125,7 +127,7 @@
       theme: THEME_NAME,
       automaticLayout: true,
       fontFamily:
-        "ui-monospace, 'Cascadia Code', 'JetBrains Mono', 'Fira Code', Menlo, Monaco, Consolas, 'Liberation Mono', monospace",
+        "'Geist Mono', ui-monospace, 'Cascadia Code', 'JetBrains Mono', 'Fira Code', Menlo, Monaco, Consolas, 'Liberation Mono', monospace",
       fontSize: 13,
       lineHeight: 21,
       tabSize: 2,
@@ -182,8 +184,16 @@
     <div class="tab-bar" role="tablist">
       {#each tabs as tab (tab.path)}
         {const isActive = $derived(tab.path === activePath)}
+        {const deviconClass = $derived(getFileDevicon(baseName(tab.path)))}
         <div class={['tab', { active: isActive }]} role="tab" aria-selected={isActive}>
           <button class="tab-label" onclick={() => onSelectTab(tab.path)} title={tab.path}>
+            {#if deviconClass}
+              <i class={`tab-devicon ${deviconClass}`} aria-hidden="true"></i>
+            {:else}
+              <span class="tab-file-icon" aria-hidden="true">
+                <FileIcon size={13} color="currentColor" />
+              </span>
+            {/if}
             <span class="tab-name">{baseName(tab.path)}</span>
             {#if tab.dirty}
               <span class="dirty-dot" title="Unsaved changes">●</span>
@@ -279,16 +289,19 @@
     height: 100%;
     display: flex;
     flex-direction: column;
-    background: var(--bg);
+    background: #ffffff0d;
+    border-radius: 16px;
     overflow: hidden;
   }
 
   .tab-bar {
-    height: 36px;
+    height: 32px;
+    padding: 4px 6px 0;
+    gap: 2px;
     display: flex;
     align-items: stretch;
-    background: var(--sidebar-bg);
-    border-bottom: 1px solid var(--border);
+    background: transparent;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
     overflow-x: auto;
     flex-shrink: 0;
   }
@@ -296,27 +309,27 @@
   .tab {
     display: flex;
     align-items: center;
-    border-right: 1px solid var(--border);
-    background: var(--sidebar-bg);
-    color: var(--muted);
+    border-radius: 8px 8px 0 0;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.5);
     flex-shrink: 0;
     max-width: 220px;
+    transition: background 0.12s ease, color 0.12s ease;
   }
 
   .tab:hover {
-    background: var(--hover);
-    color: var(--fg);
+    background: rgba(255, 255, 255, 0.05);
+    color: #ffffff;
   }
 
   .tab.active {
-    background: var(--bg);
-    color: var(--fg);
-    border-top: 2px solid var(--accent);
+    background: #161616;
+    color: #ffffff;
   }
 
   .tab-label {
     height: 100%;
-    padding: 0 4px 0 12px;
+    padding: 0 4px 0 10px;
     display: flex;
     align-items: center;
     gap: 6px;
@@ -324,31 +337,46 @@
   }
 
   .tab-name {
-    font-size: 12.5px;
+    font-family: 'Allo', var(--font-ui);
+    font-size: 12px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
+  .tab-devicon {
+    font-size: 13px;
+    line-height: 1;
+    flex-shrink: 0;
+  }
+
+  .tab-file-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    opacity: 0.6;
+  }
+
   .dirty-dot {
-    font-size: 10px;
-    color: var(--accent);
+    font-size: 8px;
+    color: #ff0051;
   }
 
   .tab-close {
-    width: 22px;
-    height: 22px;
+    width: 18px;
+    height: 18px;
     margin-right: 4px;
-    border-radius: 4px;
-    color: var(--muted);
-    font-size: 14px;
+    border-radius: 50%;
+    color: rgba(255, 255, 255, 0.4);
+    font-size: 13px;
     display: grid;
     place-items: center;
   }
 
   .tab-close:hover {
-    background: var(--header-bg);
-    color: var(--fg);
+    background: rgba(255, 255, 255, 0.1);
+    color: #ffffff;
   }
 
   .breadcrumb-bar {
@@ -358,10 +386,10 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    border-bottom: 1px solid var(--border);
-    background: var(--bg);
-    font-size: 11.5px;
-    color: var(--muted);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    background: #161616;
+    font-size: 11px;
+    color: rgba(255, 255, 255, 0.45);
     flex-shrink: 0;
   }
 
@@ -375,59 +403,60 @@
   .breadcrumb-actions {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     flex-shrink: 0;
   }
 
   .save-state {
-    font-size: 11px;
-    color: var(--muted);
+    font-size: 10px;
+    color: rgba(255, 255, 255, 0.4);
   }
 
   .save-state.dirty {
-    color: var(--warning);
+    color: #d29922;
   }
 
   .save-btn {
     height: 20px;
-    padding: 0 8px;
-    border-radius: 3px;
-    border: 1px solid var(--border);
-    font-size: 11px;
-    color: var(--fg);
+    padding: 0 10px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.08);
+    font-size: 10.5px;
+    font-weight: 600;
+    color: #ffffff;
   }
 
   .save-btn:hover:not(:disabled) {
-    background: var(--hover);
-    border-color: var(--accent);
+    background: rgba(255, 255, 255, 0.14);
   }
 
   .run-btn {
     height: 20px;
-    padding: 0 8px;
-    border-radius: 3px;
-    border: 1px solid rgba(63, 185, 80, 0.45);
-    background: rgba(63, 185, 80, 0.12);
-    font-size: 11px;
-    font-weight: 500;
-    color: var(--prompt);
+    padding: 0 10px;
+    border-radius: 999px;
+    background: #5dba0024;
+    border: 1px solid #5dba0066;
+    font-size: 10.5px;
+    font-weight: 600;
+    color: #5dba00;
     display: inline-flex;
     align-items: center;
     gap: 4px;
   }
 
   .run-btn svg {
-    width: 10px;
-    height: 10px;
+    width: 9px;
+    height: 9px;
   }
 
   .run-btn:hover:not(:disabled) {
-    background: rgba(63, 185, 80, 0.22);
-    border-color: var(--prompt);
+    background: #5dba0038;
+    border-color: #5dba00;
   }
 
   .editor-body {
     flex: 1;
+    min-height: 0;
     position: relative;
     overflow: hidden;
   }
@@ -480,10 +509,10 @@
   kbd {
     font-family: var(--font-mono);
     font-size: 11px;
-    padding: 2px 6px;
-    border-radius: 4px;
+    padding: 2px 8px;
+    border-radius: 999px;
     background: var(--header-bg);
-    border: 1px solid var(--border);
+    border: none;
     color: var(--fg);
     margin-right: 4px;
   }

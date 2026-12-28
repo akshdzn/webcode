@@ -1,5 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import AltArrowUpIcon from '@solar-icons/svelte/bold/alt-arrow-up';
+  import AltArrowDownIcon from '@solar-icons/svelte/bold/alt-arrow-down';
+  import CloseCircleIcon from '@solar-icons/svelte/bold/close-circle';
   import { Terminal } from '@xterm/xterm';
   import { FitAddon } from '@xterm/addon-fit';
   import '@xterm/xterm/css/xterm.css';
@@ -8,6 +11,7 @@
   interface Props {
     visible: boolean;
     maximized: boolean;
+    embedded?: boolean;
     onToggleMaximize: () => void;
     onClose: () => void;
     onSessionReady: (session: KernelSession) => void;
@@ -17,6 +21,7 @@
   let {
     visible,
     maximized,
+    embedded = false,
     onToggleMaximize,
     onClose,
     onSessionReady,
@@ -33,7 +38,10 @@
   }
 
   $effect(() => {
-    if (visible) {
+    const _v = visible;
+    const _e = embedded;
+    const _m = maximized;
+    if (_v || _e) {
       requestAnimationFrame(() => {
         fitAddon?.fit();
         if (terminal && session) {
@@ -46,18 +54,21 @@
   onMount(() => {
     if (!containerEl) return;
 
+    let disposed = false;
+
     const term = new Terminal({
+      allowTransparency: true,
       cursorBlink: true,
       cursorStyle: 'block',
       fontFamily:
-        "ui-monospace, 'Cascadia Code', 'JetBrains Mono', 'Fira Code', Menlo, Monaco, Consolas, 'Liberation Mono', monospace",
+        "'Geist Mono', ui-monospace, 'Cascadia Code', 'JetBrains Mono', 'Fira Code', Menlo, Monaco, Consolas, 'Liberation Mono', monospace",
       fontSize: 13,
       lineHeight: 1.4,
       theme: {
-        background: '#0c0e11',
+        background: 'rgba(0, 0, 0, 0)',
         foreground: '#e6edf3',
         cursor: '#e6edf3',
-        cursorAccent: '#0c0e11',
+        cursorAccent: '#161616',
         green: '#3fb950',
       },
     });
@@ -69,7 +80,15 @@
     term.open(containerEl);
     addon.fit();
 
-    let disposed = false;
+    if (document.fonts) {
+      void document.fonts.ready.then(() => {
+        if (!disposed) {
+          addon.fit();
+          session?.resize(term.cols, term.rows);
+        }
+      });
+    }
+
     const abortController = new AbortController();
 
     const dataDisposable = term.onData((data) => {
@@ -149,24 +168,32 @@
   });
 </script>
 
-<section class={['terminal-pane', { hidden: !visible }]} aria-label="Terminal">
-  <div class="terminal-header">
-    <span class="terminal-title">TERMINAL</span>
-    <div class="terminal-actions">
-      <button
-        class="panel-btn"
-        onclick={onToggleMaximize}
-        title={maximized ? 'Restore terminal size' : 'Maximize terminal'}
-        aria-label={maximized ? 'Restore terminal size' : 'Maximize terminal'}
-      >
-        {maximized ? '⌄' : '⌃'}
-      </button>
-      <button class="panel-btn" onclick={onClose} title="Hide terminal (Ctrl+`)" aria-label="Hide terminal">
-        ×
-      </button>
+<section class={['terminal-pane', { hidden: !visible && !embedded, embedded }]} aria-label="Terminal">
+  {#if !embedded}
+    <div class="terminal-header">
+      <span class="terminal-title">Terminal</span>
+      <div class="terminal-actions">
+        <button
+          class="panel-btn"
+          onclick={onToggleMaximize}
+          title={maximized ? 'Restore terminal size' : 'Maximize terminal'}
+          aria-label={maximized ? 'Restore terminal size' : 'Maximize terminal'}
+        >
+          {#if maximized}
+            <AltArrowDownIcon size={14} color="currentColor" />
+          {:else}
+            <AltArrowUpIcon size={14} color="currentColor" />
+          {/if}
+        </button>
+        <button class="panel-btn" onclick={onClose} title="Hide terminal (Ctrl+`)" aria-label="Hide terminal">
+          <CloseCircleIcon size={14} color="currentColor" />
+        </button>
+      </div>
     </div>
+  {/if}
+  <div class="terminal-body">
+    <div class="terminal-mount" bind:this={containerEl}></div>
   </div>
-  <div class="terminal-mount" bind:this={containerEl}></div>
 </section>
 
 <style>
@@ -175,7 +202,8 @@
     height: 100%;
     display: flex;
     flex-direction: column;
-    background: var(--bg);
+    background: #ffffff0d;
+    border-radius: 16px;
     overflow: hidden;
   }
 
@@ -183,51 +211,86 @@
     display: none;
   }
 
+  .terminal-pane.embedded {
+    background: transparent;
+    border-radius: 0;
+  }
+
+  .terminal-body {
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+    padding: 8px 10px 10px;
+    display: flex;
+    overflow: hidden;
+  }
+
+  .terminal-pane.embedded .terminal-body {
+    padding: 16px;
+  }
+
   .terminal-header {
-    height: 28px;
-    padding: 0 10px 0 12px;
+    height: 22px;
+    padding: 0 8px 0 10px;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    border-bottom: 1px solid var(--border);
-    background: var(--sidebar-bg);
+    background: #ffffff0d;
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
     flex-shrink: 0;
   }
 
   .terminal-title {
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.06em;
-    color: var(--fg);
-    border-bottom: 1px solid var(--accent);
-    line-height: 26px;
+    font-family: 'Allo', var(--font-ui);
+    font-size: 10px;
+    font-weight: 400;
+    line-height: 1;
+    color: #ffffff;
   }
 
   .terminal-actions {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: 2px;
+    opacity: 0;
+    transition: opacity 0.15s ease;
+  }
+
+  .terminal-header:hover .terminal-actions,
+  .terminal-header:focus-within .terminal-actions {
+    opacity: 1;
   }
 
   .panel-btn {
-    width: 22px;
-    height: 22px;
-    border-radius: 4px;
-    color: var(--muted);
-    font-size: 14px;
+    width: 18px;
+    height: 18px;
+    border-radius: 6px;
+    color: rgba(255, 255, 255, 0.55);
+    font-size: 13px;
     display: grid;
     place-items: center;
   }
 
   .panel-btn:hover {
-    background: var(--hover);
-    color: var(--fg);
+    background: rgba(255, 255, 255, 0.1);
+    color: #ffffff;
   }
 
   .terminal-mount {
     flex: 1;
-    padding: 6px 10px;
+    min-height: 0;
+    min-width: 0;
+    width: 100%;
+    height: 100%;
+    padding: 0;
     overflow: hidden;
+  }
+
+  .terminal-mount :global(.xterm),
+  .terminal-mount :global(.xterm-viewport),
+  .terminal-mount :global(.xterm-screen) {
+    background-color: transparent !important;
   }
 
   .terminal-mount :global(.xterm-viewport) {
