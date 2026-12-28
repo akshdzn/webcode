@@ -28,7 +28,7 @@
   let vmStatus = $state<'booting' | 'ready' | 'exited' | 'error'>('booting');
   let session = $state<KernelSession | undefined>(undefined);
 
-  // Projects / Start Page state
+  // Projects / Start Page states
   let projects = $state<FsEntry[]>([]);
   let projectsLoading = $state(false);
   let projectsError = $state<string | null>(null);
