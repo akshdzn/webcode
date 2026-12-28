@@ -308,6 +308,12 @@
     flex-shrink: 0;
   }
 
+  @media (max-width: 768px) {
+    .tab-bar {
+      display: none;
+    }
+  }
+
   .tab {
     display: flex;
     align-items: center;
@@ -517,5 +523,9 @@
     border: none;
     color: var(--fg);
     margin-right: 4px;
+  }
+
+  .editor-pane :global(.monaco-editor .iPadShowKeyboard) {
+    display: none !important;
   }
 </style>

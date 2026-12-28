@@ -3,6 +3,7 @@
   import AltArrowUpIcon from '@solar-icons/svelte/bold/alt-arrow-up';
   import AltArrowDownIcon from '@solar-icons/svelte/bold/alt-arrow-down';
   import CloseCircleIcon from '@solar-icons/svelte/bold/close-circle';
+  import CodeSquareIcon from '@solar-icons/svelte/bold/code-square';
   import { Terminal } from '@xterm/xterm';
   import { FitAddon } from '@xterm/addon-fit';
   import '@xterm/xterm/css/xterm.css';
@@ -13,6 +14,8 @@
     visible: boolean;
     maximized: boolean;
     embedded?: boolean;
+    mobileExpanded?: boolean;
+    onToggleMobileExpand?: () => void;
     onToggleMaximize: () => void;
     onClose: () => void;
     onSessionReady: (session: KernelSession) => void;
@@ -23,6 +26,8 @@
     visible,
     maximized,
     embedded = false,
+    mobileExpanded = false,
+    onToggleMobileExpand,
     onToggleMaximize,
     onClose,
     onSessionReady,
@@ -33,6 +38,7 @@
   let fitAddon: FitAddon | undefined;
   let terminal: Terminal | undefined;
   let session: KernelSession | undefined;
+  let isMobile = $state(false);
 
   const HOME_THEME = {
     background: 'rgba(0, 0, 0, 0)',
@@ -76,7 +82,16 @@
   });
 
   onMount(() => {
-    if (!containerEl) return;
+    const mq = window.matchMedia('(max-width: 768px)');
+    isMobile = mq.matches;
+    const onMqChange = (e: MediaQueryListEvent) => {
+      isMobile = e.matches;
+    };
+    mq.addEventListener('change', onMqChange);
+
+    if (!containerEl) {
+      return () => mq.removeEventListener('change', onMqChange);
+    }
 
     let disposed = false;
 
@@ -112,6 +127,53 @@
     const dataDisposable = term.onData((data) => {
       session?.write(data);
     });
+
+    // xterm v6 uses a custom scrollable element that lacks native touch-drag scrolling on mobile.
+    let touchLastY: number | null = null;
+    let touchAccumPx = 0;
+
+    const getLineHeightPx = () => {
+      const screenEl = containerEl?.querySelector('.xterm-screen');
+      if (screenEl && term.rows > 0 && screenEl.clientHeight > 0) {
+        return screenEl.clientHeight / term.rows;
+      }
+      return 13 * 1.4;
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 1) {
+        touchLastY = e.touches[0].clientY;
+        touchAccumPx = 0;
+      } else {
+        touchLastY = null;
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (touchLastY === null || e.touches.length !== 1) return;
+      const currentY = e.touches[0].clientY;
+      const deltaY = touchLastY - currentY;
+      touchLastY = currentY;
+      touchAccumPx += deltaY;
+
+      const lineHeightPx = getLineHeightPx();
+      const lines = Math.trunc(touchAccumPx / lineHeightPx);
+      if (lines !== 0) {
+        term.scrollLines(lines);
+        touchAccumPx -= lines * lineHeightPx;
+      }
+      if (e.cancelable) e.preventDefault();
+    };
+
+    const onTouchEnd = () => {
+      touchLastY = null;
+      touchAccumPx = 0;
+    };
+
+    containerEl.addEventListener('touchstart', onTouchStart, { passive: true });
+    containerEl.addEventListener('touchmove', onTouchMove, { passive: false });
+    containerEl.addEventListener('touchend', onTouchEnd, { passive: true });
+    containerEl.addEventListener('touchcancel', onTouchEnd, { passive: true });
 
     const resizeObserver = new ResizeObserver(() => {
       if (containerEl && containerEl.clientHeight > 0 && containerEl.clientWidth > 0) {
@@ -171,9 +233,14 @@
 
     return () => {
       disposed = true;
+      mq.removeEventListener('change', onMqChange);
       abortController.abort();
       resizeObserver.disconnect();
       dataDisposable.dispose();
+      containerEl?.removeEventListener('touchstart', onTouchStart);
+      containerEl?.removeEventListener('touchmove', onTouchMove);
+      containerEl?.removeEventListener('touchend', onTouchEnd);
+      containerEl?.removeEventListener('touchcancel', onTouchEnd);
       const active = session;
       session = undefined;
       if (active) {
@@ -186,9 +253,36 @@
   });
 </script>
 
-<section class={['terminal-pane', { hidden: !visible && !embedded, embedded }]} aria-label="Terminal">
+<section
+  class={['terminal-pane', { hidden: !visible && !embedded, embedded, 'mobile-expanded': mobileExpanded }]}
+  aria-label="Terminal"
+>
   {#if embedded}
-    <GradientBg gridSize={8} pushInfluence={0.1} influenceRadius={0.1} />
+    <GradientBg
+      gridSize={8}
+      pushInfluence={isMobile ? 0 : 0.1}
+      influenceRadius={0.1}
+      idle={isMobile ? 0 : 0.3}
+      waveAmount={isMobile ? 0 : 0.085}
+      clickRipple={!isMobile}
+    />
+    <button
+      type="button"
+      class="mobile-terminal-toggle"
+      onclick={onToggleMobileExpand}
+      aria-expanded={mobileExpanded}
+      aria-label={mobileExpanded ? 'Collapse terminal' : 'Open terminal'}
+    >
+      <span class="mobile-terminal-title">
+        <CodeSquareIcon size={mobileExpanded ? 16 : 20} color="currentColor" />
+        {#if mobileExpanded}
+          <span class="mobile-terminal-label">TERMINAL</span>
+        {/if}
+      </span>
+      {#if mobileExpanded}
+        <AltArrowDownIcon size={16} color="currentColor" />
+      {/if}
+    </button>
   {:else}
     <div class="terminal-header">
       <span class="terminal-title">Terminal</span>
@@ -251,6 +345,67 @@
     position: relative;
     z-index: 1;
     padding: 16px;
+  }
+
+  .mobile-terminal-toggle {
+    display: none;
+  }
+
+  @media (max-width: 768px) {
+    .terminal-pane.embedded .mobile-terminal-toggle {
+      position: relative;
+      z-index: 2;
+      flex: 0 0 38px;
+      width: 100%;
+      padding: 0 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-family: 'Allo', var(--font-ui);
+      font-weight: 800;
+      font-size: 13px;
+      letter-spacing: 0.04em;
+      color: #090909;
+      white-space: nowrap;
+      pointer-events: auto;
+      border-bottom: 1px solid rgba(9, 9, 9, 0.08);
+      transition: background 0.15s ease;
+    }
+
+    .terminal-pane.embedded:not(.mobile-expanded) .mobile-terminal-toggle {
+      position: absolute;
+      left: 50%;
+      bottom: 16px;
+      width: 64px;
+      height: 44px;
+      transform: translateX(-50%);
+      padding: 0;
+      justify-content: center;
+      border-bottom-color: transparent;
+    }
+
+    .terminal-pane.embedded .mobile-terminal-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .terminal-pane.embedded .mobile-terminal-toggle:active {
+      background: rgba(9, 9, 9, 0.06);
+    }
+
+    .terminal-pane.embedded .terminal-body {
+      padding: 8px 12px 12px;
+      opacity: 1;
+      transition: opacity 0.2s ease 0.1s;
+    }
+
+    .terminal-pane.embedded:not(.mobile-expanded) .terminal-body {
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.12s ease;
+    }
   }
 
   .terminal-header {
@@ -316,5 +471,69 @@
 
   .terminal-mount :global(.xterm-viewport) {
     overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+  }
+
+  @media (max-width: 768px) {
+    .terminal-mount {
+      touch-action: none;
+      overscroll-behavior: contain;
+    }
+  }
+
+  .terminal-mount :global(.xterm-scrollable-element > .scrollbar > .slider) {
+    border-radius: 999px !important;
+    border: 2px solid transparent;
+    background-clip: padding-box;
+    background-color: rgba(255, 255, 255, 0.25) !important;
+    transition: background-color 0.15s ease;
+  }
+
+  .terminal-mount :global(.xterm-scrollable-element > .scrollbar > .slider:hover) {
+    background-color: rgba(255, 255, 255, 0.4) !important;
+  }
+
+  .terminal-mount :global(.xterm-scrollable-element > .scrollbar > .slider.active) {
+    background-color: rgba(255, 255, 255, 0.55) !important;
+  }
+
+  .terminal-pane.embedded .terminal-mount :global(.xterm-scrollable-element > .scrollbar > .slider) {
+    background-color: rgba(9, 9, 9, 0.22) !important;
+  }
+
+  .terminal-pane.embedded .terminal-mount :global(.xterm-scrollable-element > .scrollbar > .slider:hover) {
+    background-color: rgba(9, 9, 9, 0.36) !important;
+  }
+
+  .terminal-pane.embedded .terminal-mount :global(.xterm-scrollable-element > .scrollbar > .slider.active) {
+    background-color: rgba(9, 9, 9, 0.5) !important;
+  }
+
+  .terminal-mount :global(.xterm-viewport::-webkit-scrollbar) {
+    width: 8px;
+  }
+
+  .terminal-mount :global(.xterm-viewport::-webkit-scrollbar-track) {
+    background: transparent;
+  }
+
+  .terminal-mount :global(.xterm-viewport::-webkit-scrollbar-thumb) {
+    border-radius: 999px;
+    border: 2px solid transparent;
+    background-clip: padding-box;
+    background-color: rgba(255, 255, 255, 0.25);
+  }
+
+  .terminal-mount :global(.xterm-viewport::-webkit-scrollbar-thumb:hover) {
+    background-color: rgba(255, 255, 255, 0.4);
+  }
+
+  .terminal-pane.embedded .terminal-mount :global(.xterm-viewport::-webkit-scrollbar-thumb) {
+    background-color: rgba(9, 9, 9, 0.22);
+  }
+
+  .terminal-pane.embedded .terminal-mount :global(.xterm-viewport::-webkit-scrollbar-thumb:hover) {
+    background-color: rgba(9, 9, 9, 0.36);
   }
 </style>

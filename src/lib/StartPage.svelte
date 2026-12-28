@@ -394,6 +394,12 @@
     }
   }
 
+  @media (max-width: 768px) {
+    .panel-body {
+      padding-bottom: 72px;
+    }
+  }
+
   .project-row:hover {
     background: #ffffff0d;
   }

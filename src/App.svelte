@@ -2,10 +2,12 @@
   import { onMount } from 'svelte';
   import CodeSquareIcon from '@solar-icons/svelte/bold/code-square';
   import FolderIcon from '@solar-icons/svelte/bold/folder';
-  import DangerCircleIcon from '@solar-icons/svelte/bold/danger-circle';
+  import CloseCircleIcon from '@solar-icons/svelte/bold/close-circle';
+  import FileIcon from '@solar-icons/svelte/bold-duotone/file';
   import type { KernelSession } from './kernel';
   import {
     PROJECTS_ROOT,
+    baseName,
     createProject,
     deleteProject,
     joinPath,
@@ -18,6 +20,7 @@
   import FileExplorer from './lib/FileExplorer.svelte';
   import EditorPane, { type EditorTab } from './lib/EditorPane.svelte';
   import TerminalPane from './lib/TerminalPane.svelte';
+  import { getFileDevicon } from './lib/fileIcons';
   import { buildRunCommand, getRunnerForPath, shellQuote } from './lib/runner';
 
   const STORAGE_KEY = 'webcode.activeProject';
@@ -38,6 +41,8 @@
   let terminalVisible = $state(true);
   let terminalMaximized = $state(false);
   let terminalHeight = $state(152);
+  let mobileTerminalExpanded = $state(false);
+  let mobileActivePane = $state<'files' | 'editor'>('files');
   let isResizingSidebar = $state(false);
   let isResizingTerminal = $state(false);
 
@@ -128,6 +133,7 @@
     if (activeProject !== name) {
       tabs = [];
       activeFilePath = null;
+      mobileActivePane = 'files';
       cursorLine = 1;
       cursorCol = 1;
       cursorLang = 'plaintext';
@@ -141,6 +147,7 @@
     tabs = [];
     activeFilePath = null;
     activeProject = null;
+    mobileActivePane = 'files';
     saveActiveProjectToStorage(null);
     cdTerminalTo(PROJECTS_ROOT);
     if (session && vmStatus === 'ready') {
@@ -173,6 +180,7 @@
     const existing = tabs.find((t) => t.path === path);
     if (existing) {
       activeFilePath = path;
+      mobileActivePane = 'editor';
       return;
     }
 
@@ -190,6 +198,7 @@
     };
     tabs = [...tabs, newTab];
     activeFilePath = path;
+    mobileActivePane = 'editor';
 
     try {
       const result = await readFile(session, path);
@@ -221,10 +230,13 @@
     if (activeFilePath === path) {
       if (nextTabs.length === 0) {
         activeFilePath = null;
+        mobileActivePane = 'files';
       } else {
         const nextIdx = Math.min(idx, nextTabs.length - 1);
         activeFilePath = nextTabs[nextIdx].path;
       }
+    } else if (nextTabs.length === 0) {
+      mobileActivePane = 'files';
     }
   }
 
@@ -422,7 +434,10 @@
     >
       {#if activeProject}
         <div
-          class={['sidebar-container', { collapsed: !sidebarVisible }]}
+          class={[
+            'sidebar-container',
+            { collapsed: !sidebarVisible, 'mobile-active': mobileActivePane === 'files' },
+          ]}
           style={`width: ${sidebarVisible ? sidebarWidth : 0}px`}
           aria-hidden={!sidebarVisible}
         >
@@ -449,13 +464,16 @@
           onpointerdown={startSidebarResize}
         ></div>
 
-        <div class="editor-container">
+        <div class={['editor-container', { 'mobile-active': mobileActivePane === 'editor' }]}>
           <EditorPane
             {tabs}
             activePath={activeFilePath}
             {projectRoot}
             canRun={vmStatus === 'ready'}
-            onSelectTab={(path) => (activeFilePath = path)}
+            onSelectTab={(path) => {
+              activeFilePath = path;
+              mobileActivePane = 'editor';
+            }}
             onCloseTab={closeTab}
             onContentChange={handleContentChange}
             onSave={saveFile}
@@ -482,6 +500,57 @@
     </div>
 
     {#if activeProject}
+      <nav
+        class={['mobile-pill-tabs', { collapsed: terminalVisible && terminalMaximized }]}
+        aria-label="Workspace panes"
+      >
+        <button
+          type="button"
+          class={['mobile-pill', { active: mobileActivePane === 'files' }]}
+          onclick={() => (mobileActivePane = 'files')}
+        >
+          <FolderIcon size={14} color="currentColor" />
+          <span>Files</span>
+        </button>
+
+        {#each tabs as tab (tab.path)}
+          <div
+            class={[
+              'mobile-pill',
+              'file-pill',
+              { active: mobileActivePane === 'editor' && activeFilePath === tab.path },
+            ]}
+          >
+            <button
+              type="button"
+              class="mobile-pill-select"
+              onclick={() => {
+                activeFilePath = tab.path;
+                mobileActivePane = 'editor';
+              }}
+            >
+              {#if getFileDevicon(tab.path)}
+                <i class={getFileDevicon(tab.path)} aria-hidden="true"></i>
+              {:else}
+                <FileIcon size={13} color="currentColor" />
+              {/if}
+              <span class="mobile-pill-name">{baseName(tab.path)}</span>
+              {#if tab.dirty}
+                <span class="mobile-pill-dirty" aria-label="Unsaved changes"></span>
+              {/if}
+            </button>
+            <button
+              type="button"
+              class="mobile-pill-close"
+              onclick={() => closeTab(tab.path)}
+              aria-label={`Close ${baseName(tab.path)}`}
+            >
+              <CloseCircleIcon size={13} color="currentColor" />
+            </button>
+          </div>
+        {/each}
+      </nav>
+
       <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
       <div
         class={['splitter-h', { collapsed: !terminalVisible || terminalMaximized }]}
@@ -498,6 +567,7 @@
           collapsed: activeProject && !terminalVisible,
           maximized: activeProject && terminalVisible && terminalMaximized,
           'home-terminal': !activeProject,
+          'mobile-expanded': !activeProject && mobileTerminalExpanded,
         }
       ]}
       style={activeProject && terminalVisible && !terminalMaximized
@@ -509,6 +579,8 @@
         visible={!activeProject || terminalVisible}
         maximized={terminalMaximized}
         embedded={!activeProject}
+        mobileExpanded={mobileTerminalExpanded}
+        onToggleMobileExpand={() => (mobileTerminalExpanded = !mobileTerminalExpanded)}
         onToggleMaximize={() => (terminalMaximized = !terminalMaximized)}
         onClose={() => {
           terminalVisible = false;
@@ -566,22 +638,6 @@
       </div>
     </footer>
   {/if}
-</div>
-
-<div class="mobile-gate" role="alert" aria-live="polite">
-  <div class="mobile-gate-card">
-    <span class="mobile-gate-icon" aria-hidden="true">
-      <DangerCircleIcon size={44} color="#ff0051" />
-    </span>
-    <div class="mobile-gate-brand">
-      <span class="mobile-gate-name">WEBCODE</span>
-      <span class="mobile-gate-version">v0.1</span>
-    </div>
-    <h1 class="mobile-gate-title">Under development for mobile</h1>
-    <p class="mobile-gate-desc">
-      Webcode is still under development for mobile platforms. Please open it on a desktop browser.
-    </p>
-  </div>
 </div>
 
 <style>
@@ -857,81 +913,166 @@
     text-transform: capitalize;
   }
 
-  .mobile-gate {
+  .mobile-pill-tabs {
     display: none;
-    position: fixed;
-    inset: 0;
-    z-index: 9999;
-    background: #090909;
-    padding: 16px;
-    align-items: center;
-    justify-content: center;
-    font-family: 'Allo', var(--font-ui);
-  }
-
-  .mobile-gate-card {
-    width: 100%;
-    max-width: 380px;
-    padding: 36px 24px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    text-align: center;
-    gap: 12px;
-  }
-
-  .mobile-gate-icon {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    margin-bottom: 4px;
-  }
-
-  .mobile-gate-brand {
-    display: flex;
-    align-items: flex-start;
-    gap: 4px;
-  }
-
-  .mobile-gate-name {
-    font-family: 'Allo', var(--font-ui);
-    font-weight: 800;
-    font-size: 18px;
-    line-height: 1;
-    color: #ffffff;
-  }
-
-  .mobile-gate-version {
-    font-family: 'Allo', var(--font-ui);
-    font-weight: 800;
-    font-size: 10px;
-    line-height: 1;
-    color: #ffffff;
-    opacity: 0.5;
-  }
-
-  .mobile-gate-title {
-    font-family: 'Allo', var(--font-ui);
-    font-size: 20px;
-    font-weight: 700;
-    color: #ffffff;
-    line-height: 1.2;
-  }
-
-  .mobile-gate-desc {
-    font-size: 14px;
-    color: rgba(255, 255, 255, 0.55);
-    line-height: 1.5;
-    max-width: 30ch;
   }
 
   @media (max-width: 768px) {
-    .ide-shell {
+    .status-icons {
       display: none;
     }
 
-    .mobile-gate {
+    .ide-shell:not(.home-mode) .splitter-v,
+    .ide-shell:not(.home-mode) .splitter-h {
+      display: none;
+    }
+
+    .ide-shell:not(.home-mode) .sidebar-container,
+    .ide-shell:not(.home-mode) .editor-container {
+      display: none;
+    }
+
+    .ide-shell:not(.home-mode) .sidebar-container.mobile-active,
+    .ide-shell:not(.home-mode) .editor-container.mobile-active {
+      display: block;
+      width: 100% !important;
+      flex: 1 1 0%;
+      min-width: 0;
+      height: 100%;
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .ide-shell:not(.home-mode) .sidebar-inner {
+      width: 100% !important;
+      min-width: 0;
+    }
+
+    .ide-shell:not(.home-mode) .mobile-pill-tabs {
       display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 2px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      flex-shrink: 0;
+    }
+
+    .ide-shell:not(.home-mode) .mobile-pill-tabs::-webkit-scrollbar {
+      display: none;
+    }
+
+    .ide-shell:not(.home-mode) .mobile-pill-tabs.collapsed {
+      display: none;
+    }
+
+    .mobile-pill {
+      height: 30px;
+      padding: 0 12px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(255, 255, 255, 0.07);
+      color: rgba(255, 255, 255, 0.65);
+      font-family: 'Allo', var(--font-ui);
+      font-size: 12px;
+      font-weight: 600;
+      line-height: 1;
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+
+    .mobile-pill.file-pill {
+      padding: 0 6px 0 12px;
+      gap: 4px;
+    }
+
+    .mobile-pill.active {
+      background: #ffffff;
+      color: #090909;
+    }
+
+    .mobile-pill-select {
+      height: 100%;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: inherit;
+    }
+
+    .mobile-pill-select i {
+      font-size: 13px;
+      line-height: 1;
+    }
+
+    .mobile-pill-name {
+      max-width: 120px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .mobile-pill-dirty {
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: #ff0051;
+      flex-shrink: 0;
+    }
+
+    .mobile-pill-close {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      opacity: 0.55;
+      color: inherit;
+    }
+
+    .mobile-pill-close:active {
+      opacity: 1;
+    }
+
+    .ide-shell:not(.home-mode) .terminal-container:not(.collapsed):not(.maximized) {
+      flex: 0 0 34% !important;
+    }
+
+    .ide-shell.home-mode .main-row {
+      position: relative;
+      flex-direction: column;
+      padding: 8px;
+      gap: 0;
+    }
+
+    .ide-shell.home-mode .workspace-area {
+      flex: 1 1 0%;
+      width: 100%;
+      height: 100%;
+      min-height: 0;
+    }
+
+    .ide-shell.home-mode .terminal-container.home-terminal {
+      position: absolute;
+      left: 8px;
+      right: 8px;
+      bottom: 8px;
+      width: auto;
+      height: 50%;
+      border-radius: 16px;
+      z-index: 20;
+      pointer-events: none;
+      clip-path: inset(calc(100% - 60px) calc(50% - 32px) 16px calc(50% - 32px) round 999px);
+      will-change: clip-path;
+      transition: clip-path 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .ide-shell.home-mode .terminal-container.home-terminal.mobile-expanded {
+      pointer-events: auto;
+      clip-path: inset(0px 0px 0px 0px round 16px);
     }
   }
 </style>
