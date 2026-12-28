@@ -145,8 +145,8 @@
       </div>
     {:else if projects.length > 0}
       <ul class="project-list" aria-label="Projects">
-        {#each projects as project (project.path)}
-          <li class="project-row">
+        {#each projects as project, i (project.path)}
+          <li class="project-row" style={`--i: ${Math.min(i, 15)}`}>
             <button class="project-open" onclick={() => onOpen(project.name)}>
               <span class="folder-icon" aria-hidden="true">
                 <FolderIcon size={18} color="#ffffff" />
@@ -354,6 +354,7 @@
     min-height: 0;
     margin-top: 16px;
     overflow-y: auto;
+    overflow-x: hidden;
     display: flex;
     flex-direction: column;
   }
@@ -372,6 +373,25 @@
     border-radius: 12px;
     padding-right: 8px;
     transition: background 0.12s ease;
+    animation: project-slide-in 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation-delay: calc(var(--i, 0) * 55ms);
+  }
+
+  @keyframes project-slide-in {
+    from {
+      opacity: 0;
+      transform: translate3d(-24px, 0, 0);
+    }
+    to {
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .project-row {
+      animation: none;
+    }
   }
 
   .project-row:hover {

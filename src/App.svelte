@@ -106,9 +106,22 @@
     }
   }
 
+  async function ensureBuildEssential(vm: KernelSession) {
+    try {
+      const check = await vm.exec('dpkg', ['-s', 'build-essential'], { encoding: 'utf8' });
+      if (check.exitCode === 0) return;
+    } catch {
+      // Proceed to install if package check fails
+    }
+    vm.write('apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y build-essential\r');
+  }
+
   function handleSessionReady(vm: KernelSession) {
     session = vm;
-    void refreshProjects(true);
+    void (async () => {
+      await refreshProjects(true);
+      await ensureBuildEssential(vm);
+    })();
   }
 
   function handleOpenProject(name: string) {
@@ -129,6 +142,7 @@
     activeFilePath = null;
     activeProject = null;
     saveActiveProjectToStorage(null);
+    cdTerminalTo(PROJECTS_ROOT);
     if (session && vmStatus === 'ready') {
       void refreshProjects(false);
     }
@@ -149,6 +163,7 @@
       tabs = [];
       activeFilePath = null;
       saveActiveProjectToStorage(null);
+      cdTerminalTo(PROJECTS_ROOT);
     }
     await refreshProjects(false);
   }
