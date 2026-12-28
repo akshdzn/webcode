@@ -143,6 +143,8 @@
       acceptSuggestionOnEnter: 'on',
       autoClosingBrackets: 'always',
       autoClosingQuotes: 'always',
+      cursorSmoothCaretAnimation: 'on',
+      cursorBlinking: 'smooth',
     });
 
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {

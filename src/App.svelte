@@ -37,6 +37,8 @@
   let terminalVisible = $state(true);
   let terminalMaximized = $state(false);
   let terminalHeight = $state(152);
+  let isResizingSidebar = $state(false);
+  let isResizingTerminal = $state(false);
 
   // Editor tab state
   let tabs = $state<EditorTab[]>([]);
@@ -297,6 +299,7 @@
   // Drag splitters
   function startSidebarResize(e: PointerEvent) {
     e.preventDefault();
+    isResizingSidebar = true;
     const startX = e.clientX;
     const startWidth = sidebarWidth;
 
@@ -305,6 +308,7 @@
       sidebarWidth = next;
     };
     const onUp = () => {
+      isResizingSidebar = false;
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
     };
@@ -314,6 +318,7 @@
 
   function startTerminalResize(e: PointerEvent) {
     e.preventDefault();
+    isResizingTerminal = true;
     if (terminalMaximized) terminalMaximized = false;
     const startY = e.clientY;
     const startHeight = terminalHeight;
@@ -324,6 +329,7 @@
       terminalHeight = next;
     };
     const onUp = () => {
+      isResizingTerminal = false;
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
     };
@@ -381,12 +387,30 @@
   });
 </script>
 
-<div class={['ide-shell', { 'home-mode': !activeProject }]}>
+<div
+  class={[
+    'ide-shell',
+    {
+      'home-mode': !activeProject,
+      'resizing-sidebar': isResizingSidebar,
+      'resizing-terminal': isResizingTerminal,
+    },
+  ]}
+>
   <div class="main-row">
-    <div class={['workspace-area', { hidden: activeProject && terminalVisible && terminalMaximized }]}>
+    <div
+      class={[
+        'workspace-area',
+        { collapsed: activeProject && terminalVisible && terminalMaximized },
+      ]}
+    >
       {#if activeProject}
-        {#if sidebarVisible}
-          <div class="sidebar-container" style={`width: ${sidebarWidth}px`}>
+        <div
+          class={['sidebar-container', { collapsed: !sidebarVisible }]}
+          style={`width: ${sidebarVisible ? sidebarWidth : 0}px`}
+          aria-hidden={!sidebarVisible}
+        >
+          <div class="sidebar-inner" style={`width: ${sidebarWidth}px`}>
             <FileExplorer
               bind:this={explorerRef}
               {session}
@@ -400,14 +424,14 @@
               onBackToProjects={handleBackToProjects}
             />
           </div>
-          <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-          <div
-            class="splitter-v"
-            role="separator"
-            aria-orientation="vertical"
-            onpointerdown={startSidebarResize}
-          ></div>
-        {/if}
+        </div>
+        <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+        <div
+          class={['splitter-v', { collapsed: !sidebarVisible }]}
+          role="separator"
+          aria-orientation="vertical"
+          onpointerdown={startSidebarResize}
+        ></div>
 
         <div class="editor-container">
           <EditorPane
@@ -441,10 +465,10 @@
       {/if}
     </div>
 
-    {#if activeProject && terminalVisible && !terminalMaximized}
+    {#if activeProject}
       <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
       <div
-        class="splitter-h"
+        class={['splitter-h', { collapsed: !terminalVisible || terminalMaximized }]}
         role="separator"
         aria-orientation="horizontal"
         onpointerdown={startTerminalResize}
@@ -455,12 +479,14 @@
       class={[
         'terminal-container',
         {
-          hidden: activeProject && !terminalVisible,
+          collapsed: activeProject && !terminalVisible,
           maximized: activeProject && terminalVisible && terminalMaximized,
           'home-terminal': !activeProject,
         }
       ]}
-      style={activeProject && terminalVisible && !terminalMaximized ? `height: ${terminalHeight}px` : undefined}
+      style={activeProject && terminalVisible && !terminalMaximized
+        ? `flex-basis: ${terminalHeight}px`
+        : undefined}
     >
       <TerminalPane
         bind:this={terminalPane}
@@ -552,25 +578,44 @@
   }
 
   .workspace-area {
-    flex: 1;
+    flex: 1 1 0%;
     min-height: 0;
     display: flex;
     overflow: hidden;
+    opacity: 1;
+    transition: flex-grow 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+      flex-basis 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 0.2s ease;
   }
 
   .ide-shell.home-mode .workspace-area {
     flex: 0 0 clamp(320px, 41.9%, 493px);
     height: 100%;
+    transition: none;
   }
 
-  .workspace-area.hidden {
-    display: none;
+  .workspace-area.collapsed {
+    flex: 0 0 0%;
+    opacity: 0;
+    pointer-events: none;
   }
 
   .sidebar-container {
     flex-shrink: 0;
     height: 100%;
     overflow: hidden;
+    opacity: 1;
+    transition: width 0.26s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+  }
+
+  .sidebar-container.collapsed {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .sidebar-inner {
+    height: 100%;
+    min-width: 160px;
   }
 
   .editor-container {
@@ -586,6 +631,14 @@
     cursor: col-resize;
     flex-shrink: 0;
     position: relative;
+    opacity: 1;
+    transition: width 0.26s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+  }
+
+  .splitter-v.collapsed {
+    width: 0;
+    opacity: 0;
+    pointer-events: none;
   }
 
   .splitter-v::after {
@@ -610,6 +663,14 @@
     cursor: row-resize;
     flex-shrink: 0;
     position: relative;
+    opacity: 1;
+    transition: height 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+  }
+
+  .splitter-h.collapsed {
+    height: 0;
+    opacity: 0;
+    pointer-events: none;
   }
 
   .splitter-h::after {
@@ -629,18 +690,25 @@
   }
 
   .terminal-container {
-    flex-shrink: 0;
+    flex: 0 0 152px;
+    min-height: 0;
     width: 100%;
     overflow: hidden;
+    opacity: 1;
+    transition: flex-grow 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+      flex-basis 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 0.2s ease;
   }
 
-  .terminal-container.hidden {
-    display: none;
+  .terminal-container.collapsed {
+    flex: 0 0 0%;
+    opacity: 0;
+    pointer-events: none;
   }
 
   .terminal-container.maximized {
-    flex: 1;
-    height: auto !important;
+    flex: 1 1 0%;
+    opacity: 1;
   }
 
   .terminal-container.home-terminal {
@@ -650,6 +718,18 @@
     background: #ffffff0d;
     border-radius: 16px;
     overflow: hidden;
+    transition: none;
+  }
+
+  .ide-shell.resizing-sidebar .sidebar-container,
+  .ide-shell.resizing-sidebar .splitter-v {
+    transition: none;
+  }
+
+  .ide-shell.resizing-terminal .terminal-container,
+  .ide-shell.resizing-terminal .workspace-area,
+  .ide-shell.resizing-terminal .splitter-h {
+    transition: none;
   }
 
   .status-bar {
