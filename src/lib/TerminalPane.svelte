@@ -236,9 +236,6 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    background: #ffffff0d;
-    backdrop-filter: blur(20px);
-    -webkit-backdrop-filter: blur(20px);
     flex-shrink: 0;
   }
 

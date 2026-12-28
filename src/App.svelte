@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import CodeSquareIcon from '@solar-icons/svelte/bold/code-square';
   import FolderIcon from '@solar-icons/svelte/bold/folder';
+  import DangerCircleIcon from '@solar-icons/svelte/bold/danger-circle';
   import type { KernelSession } from './kernel';
   import {
     PROJECTS_ROOT,
@@ -552,6 +553,22 @@
   {/if}
 </div>
 
+<div class="mobile-gate" role="alert" aria-live="polite">
+  <div class="mobile-gate-card">
+    <span class="mobile-gate-icon" aria-hidden="true">
+      <DangerCircleIcon size={44} color="#ff0051" />
+    </span>
+    <div class="mobile-gate-brand">
+      <span class="mobile-gate-name">WEBCODE</span>
+      <span class="mobile-gate-version">v0.1</span>
+    </div>
+    <h1 class="mobile-gate-title">Under development for mobile</h1>
+    <p class="mobile-gate-desc">
+      Webcode is still under development for mobile platforms. Please open it on a desktop browser.
+    </p>
+  </div>
+</div>
+
 <style>
   .ide-shell {
     width: 100%;
@@ -823,5 +840,83 @@
 
   .lang {
     text-transform: capitalize;
+  }
+
+  .mobile-gate {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    background: #090909;
+    padding: 16px;
+    align-items: center;
+    justify-content: center;
+    font-family: 'Allo', var(--font-ui);
+  }
+
+  .mobile-gate-card {
+    width: 100%;
+    max-width: 380px;
+    padding: 36px 24px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 12px;
+  }
+
+  .mobile-gate-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 4px;
+  }
+
+  .mobile-gate-brand {
+    display: flex;
+    align-items: flex-start;
+    gap: 4px;
+  }
+
+  .mobile-gate-name {
+    font-family: 'Allo', var(--font-ui);
+    font-weight: 800;
+    font-size: 18px;
+    line-height: 1;
+    color: #ffffff;
+  }
+
+  .mobile-gate-version {
+    font-family: 'Allo', var(--font-ui);
+    font-weight: 800;
+    font-size: 10px;
+    line-height: 1;
+    color: #ffffff;
+    opacity: 0.5;
+  }
+
+  .mobile-gate-title {
+    font-family: 'Allo', var(--font-ui);
+    font-size: 20px;
+    font-weight: 700;
+    color: #ffffff;
+    line-height: 1.2;
+  }
+
+  .mobile-gate-desc {
+    font-size: 14px;
+    color: rgba(255, 255, 255, 0.55);
+    line-height: 1.5;
+    max-width: 30ch;
+  }
+
+  @media (max-width: 768px) {
+    .ide-shell {
+      display: none;
+    }
+
+    .mobile-gate {
+      display: flex;
+    }
   }
 </style>
